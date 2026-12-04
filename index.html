@@ -56,6 +56,14 @@ input,select,textarea{width:100%;padding:12px;border:1.5px solid var(--line);bor
 .btn:disabled{opacity:.45;cursor:not-allowed}
 .msg{min-height:1.4em;margin:10px 0 0;font-weight:500}
 .msg.err{color:var(--berry)} .msg.ok{color:var(--pine)}
+.danger-panel{border:1.5px solid var(--berry)}
+.danger-panel h2{margin:0 0 6px;font:400 1.4rem "Young Serif",Georgia,serif;color:var(--berry)}
+.danger-stats{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 14px}
+.danger-stats span{font-size:.82rem;padding:4px 10px;border-radius:999px;border:1px solid var(--line);background:var(--bg);color:var(--muted)}
+.danger-checks{display:flex;flex-direction:column;gap:4px;margin-bottom:14px}
+.danger-checks .chk{margin:0}
+.danger-confirm-box{margin-top:14px;padding:14px;border:1.5px dashed var(--berry);border-radius:10px;background:var(--bg)}
+.danger-confirm-box input{margin-bottom:10px}
 .tools{display:flex;gap:10px;align-items:center;justify-content:space-between;margin:26px 0 10px;flex-wrap:wrap}
 .tools h2{margin:0;font:400 1.4rem "Young Serif",Georgia,serif}
 .tools input{margin:0;max-width:240px}
@@ -643,6 +651,26 @@ body.pres nav,body.pres .count>div{display:none}
       <div id="idRows"></div>
       <p class="msg" id="smsg" role="status"></p>
     </div>
+    <div class="panel danger-panel" id="resetPanel" style="margin-top:18px">
+      <h2>⚠️ Full System / Event Reset</h2>
+      <p class="hint">Resets registrations, winners, rounds, draw log, pending manual entries, and the live wheel/stage across local storage and all cloud-synced devices. Role passwords remain unchanged.</p>
+      <div class="danger-stats" id="resetStats"></div>
+      <div class="danger-checks">
+        <label class="chk"><input type="checkbox" id="rstAllowed"> Also clear Allowed Employee List (<span id="rstAllowedCnt">0</span>)</label>
+        <label class="chk"><input type="checkbox" id="rstEvent"> Also reset Event Details (name, occasion, date)</label>
+      </div>
+      <button class="btn" id="openFullReset" type="button">Reset System Data…</button>
+      <div class="danger-confirm-box" id="fullResetConfirm" hidden>
+        <p id="resetPreview" class="hint" style="margin-bottom:10px;color:var(--ink);font-weight:500"></p>
+        <label for="resetConfirmInput">Type <b>RESET</b> to permanently clear selected data:</label>
+        <input id="resetConfirmInput" autocomplete="off" placeholder="Type RESET">
+        <div style="display:flex;flex-wrap:wrap;gap:8px">
+          <button class="btn" id="confirmFullReset" type="button" disabled>Confirm Full Reset</button>
+          <button class="btn alt" id="cancelFullReset" type="button">Cancel</button>
+        </div>
+      </div>
+      <p class="msg" id="resetMsg" role="status"></p>
+    </div>
   </section>
 
   <section id="lock" hidden>
@@ -776,7 +804,7 @@ body.pres nav,body.pres .count>div{display:none}
 
 <script>
 (function(){
-  var KEY_E='xmasRaffle.employees', KEY_W='xmasRaffle.winners', KEY_A='xmasRaffle.allowed', KEY_P='xmasRaffle.pending', KEY_I='xmasRaffle.ids2', KEY_R='xmasRaffle.rounds', KEY_L='xmasRaffle.log', KEY_V='xmasRaffle.event';
+  var KEY_E='xmasRaffle.employees', KEY_W='xmasRaffle.winners', KEY_A='xmasRaffle.allowed', KEY_P='xmasRaffle.pending', KEY_I='xmasRaffle.ids2', KEY_R='xmasRaffle.rounds', KEY_L='xmasRaffle.log', KEY_V='xmasRaffle.event', KEY_RST='xmasRaffle.resetAt';
   var AGENCIES=['MHC','Workbridge','Multi','Top Jinzai','BLGM','Omnichron'];
   function canon(s){var n=norm(s);return AGENCIES.filter(function(a){return norm(a)===n})[0]||null}
   var CREDENTIALS = {
@@ -812,7 +840,7 @@ body.pres nav,body.pres .count>div{display:none}
     }
   }
 
-  var employees=load(KEY_E), winners=load(KEY_W), allowed=load(KEY_A), pending=load(KEY_P), ids=loadObj(KEY_I), rounds=load(KEY_R), log=load(KEY_L), evInfo=loadObj(KEY_V), live=null, drawBy=null, dbh=null, seen={}, synced={}, activeId=null;
+  var employees=load(KEY_E), winners=load(KEY_W), allowed=load(KEY_A), pending=load(KEY_P), ids=loadObj(KEY_I), rounds=load(KEY_R), log=load(KEY_L), evInfo=loadObj(KEY_V), live=null, drawBy=null, dbh=null, seen={}, synced={}, activeId=null, resetAt=Number(localStorage.getItem(KEY_RST))||0;
   var spinning=false, current='reg', last=Date.now(), changing=false;
   function loadObj(k){try{var v=JSON.parse(localStorage.getItem(k));return v&&typeof v==='object'&&!Array.isArray(v)?v:{}}catch(e){return {}}}
   function sha(s){
@@ -823,10 +851,10 @@ body.pres nav,body.pres .count>div{display:none}
   var $=function(id){return document.getElementById(id)};
 
   function load(k){try{var v=JSON.parse(localStorage.getItem(k));return Array.isArray(v)?v:[]}catch(e){return []}}
-  function save(){
+  function save(forceReplace){
     try{push()}catch(e){}
-    try{localStorage.setItem(KEY_E,JSON.stringify(employees));localStorage.setItem(KEY_W,JSON.stringify(winners));localStorage.setItem(KEY_A,JSON.stringify(allowed));localStorage.setItem(KEY_P,JSON.stringify(pending));localStorage.setItem(KEY_I,JSON.stringify(ids));localStorage.setItem(KEY_R,JSON.stringify(rounds));localStorage.setItem(KEY_L,JSON.stringify(log));localStorage.setItem(KEY_V,JSON.stringify(evInfo))}catch(e){}
-    try{pushServerData()}catch(e){}
+    try{localStorage.setItem(KEY_E,JSON.stringify(employees));localStorage.setItem(KEY_W,JSON.stringify(winners));localStorage.setItem(KEY_A,JSON.stringify(allowed));localStorage.setItem(KEY_P,JSON.stringify(pending));localStorage.setItem(KEY_I,JSON.stringify(ids));localStorage.setItem(KEY_R,JSON.stringify(rounds));localStorage.setItem(KEY_L,JSON.stringify(log));localStorage.setItem(KEY_V,JSON.stringify(evInfo));localStorage.setItem(KEY_RST,String(resetAt))}catch(e){}
+    try{pushServerData(!!forceReplace)}catch(e){}
   }
   function esc(s){return String(s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
   function say(t,cls){var m=$('msg');m.textContent=t;m.className='msg '+(cls||'')}
@@ -872,6 +900,7 @@ body.pres nav,body.pres .count>div{display:none}
     }
     if(open&&which==='draw')renderDrawInfo();
     if(open&&which==='setup')renderSetup();
+    if(which!=='setup'||!open)closeFullResetConfirm();
     if(open&&(which==='pick'||which==='wall'||which==='draw')){
       setTimeout(function(){
         if(typeof updateWheelsPool==='function')updateWheelsPool();
@@ -898,6 +927,7 @@ body.pres nav,body.pres .count>div{display:none}
           '</td><td><button class="btn alt small" data-rm="'+esc(e.id)+'">Remove</button></td></tr>'}).join('')+'</tbody></table>';
     }
     renderWinners();renderRounds();renderDrawInfo();renderExtra();
+    if(typeof renderResetStats==='function')renderResetStats();
     if(typeof updateWheelsPool==='function')updateWheelsPool();
   }
 
@@ -951,7 +981,7 @@ body.pres nav,body.pres .count>div{display:none}
     r.readAsText(f);this.value='';
   };
   $('load').onclick=function(){var t=$('paste').value;if(!t.trim()){amsg('Paste the list first.','err');return}importList(t);$('paste').value=''};
-  $('clearAllowed').onclick=function(){if(allowed.length&&confirm('Remove the allowed list? No one can register until a new list is loaded.')){allowed=[];save();render()}};
+  $('clearAllowed').onclick=function(){if(allowed.length&&confirm('Remove the allowed list? No one can register until a new list is loaded.')){allowed=[];resetAt=Date.now();save(true);render()}};
 
   $('unlock').onclick=function(){
     var v=$('lid').value.trim();
@@ -1001,6 +1031,7 @@ body.pres nav,body.pres .count>div{display:none}
   };
   ['lid','lid2','lid3'].forEach(function(i){$(i).addEventListener('keydown',function(e){if(e.key==='Enter')$('unlock').click()})});
   $('lockAll').onclick=function(){
+    closeFullResetConfirm();
     if(currentUser){
       var prev=CREDENTIALS[currentUser].name;
       currentUser=null;
@@ -1252,6 +1283,41 @@ body.pres nav,body.pres .count>div{display:none}
 
   function applyRaffleData(d, shouldPush) {
     if (!d) return;
+    var inResetAt = Number(d.resetAt) || 0;
+    if (inResetAt < resetAt) {
+      return;
+    }
+    if (inResetAt > resetAt) {
+      resetAt = inResetAt;
+      employees = Array.isArray(d.employees) ? d.employees : [];
+      winners = Array.isArray(d.winners) ? d.winners : [];
+      allowed = Array.isArray(d.allowed) ? d.allowed : [];
+      pending = Array.isArray(d.pending) ? d.pending : [];
+      rounds = Array.isArray(d.rounds) ? d.rounds : [];
+      log = Array.isArray(d.log) ? d.log : [];
+      evInfo = (d.evInfo && typeof d.evInfo === 'object') ? d.evInfo : {};
+      if (d.ids && typeof d.ids === 'object') ids = d.ids;
+      activeId = d.activeId || null;
+      live = (d.live && typeof d.live === 'object') ? d.live : { phase: 'idle', name: 'Ready to Spin', meta: 'Click the wheel or press the button to spin.', ts: inResetAt };
+      try {
+        localStorage.setItem(KEY_E, JSON.stringify(employees));
+        localStorage.setItem(KEY_W, JSON.stringify(winners));
+        localStorage.setItem(KEY_A, JSON.stringify(allowed));
+        localStorage.setItem(KEY_P, JSON.stringify(pending));
+        localStorage.setItem(KEY_I, JSON.stringify(ids));
+        localStorage.setItem(KEY_R, JSON.stringify(rounds));
+        localStorage.setItem(KEY_L, JSON.stringify(log));
+        localStorage.setItem(KEY_V, JSON.stringify(evInfo));
+        localStorage.setItem(KEY_RST, String(resetAt));
+      } catch(e){}
+      sigClose();
+      if (typeof resetStageVisuals === 'function') resetStageVisuals();
+      render();
+      renderLive();
+      if (current === 'setup') renderSetup();
+      return;
+    }
+
     var updated = false;
 
     // 1. Smart merge winners first
@@ -1365,6 +1431,7 @@ body.pres nav,body.pres .count>div{display:none}
         localStorage.setItem(KEY_R, JSON.stringify(rounds));
         localStorage.setItem(KEY_L, JSON.stringify(log));
         localStorage.setItem(KEY_V, JSON.stringify(evInfo));
+        localStorage.setItem(KEY_RST, String(resetAt));
       } catch(e){}
 
       if (shouldPush) {
@@ -1375,7 +1442,7 @@ body.pres nav,body.pres .count>div{display:none}
   }
 
   // Cloud Sync via Server API & Supabase
-  function pushServerData() {
+  function pushServerData(forceReplace) {
     var payload = {
       employees: employees,
       winners: winners,
@@ -1387,6 +1454,8 @@ body.pres nav,body.pres .count>div{display:none}
       evInfo: evInfo,
       live: live,
       activeId: activeId,
+      resetAt: resetAt,
+      forceReplace: !!forceReplace,
       updated: Date.now()
     };
 
@@ -1412,10 +1481,24 @@ body.pres nav,body.pres .count>div{display:none}
 
     // 2. Secondary Cloud Database (Supabase)
     if (supabaseClient) {
+      var supaPayload = {
+        employees: employees,
+        winners: winners,
+        allowed: allowed,
+        pending: pending,
+        ids: ids,
+        rounds: rounds,
+        log: log,
+        evInfo: evInfo,
+        live: live,
+        activeId: activeId,
+        resetAt: resetAt,
+        updated: payload.updated
+      };
       try {
         supabaseClient.from('party_sync').upsert({
           room: 'raffle',
-          data: payload,
+          data: supaPayload,
           updated_at: new Date().toISOString()
         }, { onConflict: 'room' }).then(function(res){
           if (!res.error) $('syncst').textContent = 'Cloud Live';
@@ -1462,9 +1545,14 @@ body.pres nav,body.pres .count>div{display:none}
       .then(function(r){ return r.ok ? r.json() : null; })
       .then(function(d){
         if (d) {
-          // Auto-heal: If server is fresh/empty after a deploy or restart, but client has local data, push local data to restore server!
-          if (Array.isArray(d.employees) && d.employees.length === 0 && (employees.length > 0 || winners.length > 0 || allowed.length > 0 || rounds.length > 0)) {
+          var srvResetAt = Number(d.resetAt) || 0;
+          if (srvResetAt > resetAt) {
+            applyRaffleData(d, false);
+          } else if (srvResetAt === 0 && resetAt === 0 && Array.isArray(d.employees) && d.employees.length === 0 && Array.isArray(d.allowed) && d.allowed.length === 0 && (employees.length > 0 || winners.length > 0 || allowed.length > 0 || rounds.length > 0)) {
+            // Auto-heal: If server is fresh/empty after a deploy or restart, but client has local data, push local data to restore server!
             pushServerData();
+          } else if (resetAt > srvResetAt) {
+            pushServerData(true);
           } else {
             applyRaffleData(d, false);
           }
@@ -2257,11 +2345,113 @@ body.pres nav,body.pres .count>div{display:none}
       log.slice().reverse().map(function(l){return '<tr><td>'+esc(new Date(l.t).toLocaleString())+'</td><td>'+esc(l.by)+'</td><td>'+esc(l.round)+'</td><td>'+l.n+'</td><td>'+esc(l.name)+' ('+esc(l.id)+')</td></tr>'}).join('')+'</tbody></table>':'<div class="empty">No draws logged yet.</div>';
   }
   function renderExtra(){renderEvent();renderSummary();renderLog();renderLive()}
+  function renderResetStats(){
+    if(!$('resetStats'))return;
+    $('resetStats').innerHTML=
+      '<span>Registered: <b>'+employees.length+'</b></span>'+
+      '<span>Winners: <b>'+winners.length+'</b></span>'+
+      '<span>Rounds: <b>'+rounds.length+'</b></span>'+
+      '<span>Draw log: <b>'+log.length+'</b></span>'+
+      '<span>Pending: <b>'+pending.length+'</b></span>'+
+      '<span>Allowed list: <b>'+allowed.length+'</b></span>';
+    if($('rstAllowedCnt'))$('rstAllowedCnt').textContent=allowed.length;
+  }
+  function updateResetPreview(){
+    if(!$('resetPreview'))return;
+    var items=['Registered employees ('+employees.length+')','Winners ('+winners.length+')','Rounds ('+rounds.length+')','Draw log ('+log.length+')','Pending entries ('+pending.length+')','Live stage & wheel state'];
+    if($('rstAllowed')&&$('rstAllowed').checked)items.push('Allowed employee list ('+allowed.length+')');
+    if($('rstEvent')&&$('rstEvent').checked)items.push('Event details');
+    $('resetPreview').textContent='This will permanently clear: '+items.join(', ')+'.';
+  }
+  function closeFullResetConfirm(){
+    if($('fullResetConfirm'))$('fullResetConfirm').hidden=true;
+    if($('resetConfirmInput'))$('resetConfirmInput').value='';
+    if($('confirmFullReset'))$('confirmFullReset').disabled=true;
+  }
   function renderSetup(){
     $('idRows').innerHTML=Object.keys(CREDENTIALS).map(function(k){
       var u=CREDENTIALS[k];
       return '<div class="row" style="align-items:end"><div><label for="nid-'+k+'">'+u.icon+' '+u.name+' Password</label><input id="nid-'+k+'" type="password" autocomplete="new-password" placeholder="New password (current: '+u.pass+')"></div><div><button class="btn small" style="margin-bottom:14px" data-setid="'+k+'">Save '+u.name+'</button></div></div>';
     }).join('');
+    renderResetStats();
+  }
+  if($('openFullReset')){
+    $('openFullReset').onclick=function(){
+      var rm=$('resetMsg');
+      if(currentUser!=='admin'&&currentUser!=='president'){
+        rm.textContent='Only Admin or President can perform a Full System Reset.';
+        rm.className='msg err';
+        return;
+      }
+      rm.textContent='';rm.className='msg';
+      updateResetPreview();
+      $('fullResetConfirm').hidden=false;
+      $('resetConfirmInput').value='';
+      $('confirmFullReset').disabled=true;
+      setTimeout(function(){$('resetConfirmInput').focus()},50);
+    };
+  }
+  if($('rstAllowed'))$('rstAllowed').onchange=function(){if($('fullResetConfirm')&&!$('fullResetConfirm').hidden)updateResetPreview()};
+  if($('rstEvent'))$('rstEvent').onchange=function(){if($('fullResetConfirm')&&!$('fullResetConfirm').hidden)updateResetPreview()};
+  if($('resetConfirmInput')){
+    $('resetConfirmInput').oninput=function(){
+      if($('confirmFullReset'))$('confirmFullReset').disabled=$('resetConfirmInput').value.trim().toUpperCase()!=='RESET';
+    };
+    $('resetConfirmInput').onkeydown=function(e){
+      if(e.key==='Enter'&&$('confirmFullReset')&&!$('confirmFullReset').disabled){
+        e.preventDefault();
+        $('confirmFullReset').click();
+      }
+    };
+  }
+  if($('cancelFullReset')){
+    $('cancelFullReset').onclick=function(){
+      closeFullResetConfirm();
+      if($('resetMsg')){$('resetMsg').textContent='';$('resetMsg').className='msg'}
+    };
+  }
+  if($('confirmFullReset')){
+    $('confirmFullReset').onclick=function(){
+      var rm=$('resetMsg');
+      if(currentUser!=='admin'&&currentUser!=='president'){
+        rm.textContent='Only Admin or President can perform a Full System Reset.';
+        rm.className='msg err';
+        return;
+      }
+      if($('resetConfirmInput').value.trim().toUpperCase()!=='RESET'){
+        rm.textContent='Type RESET to confirm.';
+        rm.className='msg err';
+        return;
+      }
+      if(spinning){
+        rm.textContent='Wait for the current spin to finish before resetting.';
+        rm.className='msg err';
+        return;
+      }
+      var clearAllowedToo=$('rstAllowed')&&$('rstAllowed').checked;
+      var clearEventToo=$('rstEvent')&&$('rstEvent').checked;
+      employees=[];winners=[];rounds=[];log=[];pending=[];activeId=null;
+      if(clearAllowedToo)allowed=[];
+      if(clearEventToo)evInfo={};
+      resetAt=Date.now();
+      live={phase:'idle',name:'Ready to Spin',meta:'Click the wheel or press the button to spin.',ts:resetAt};
+      sigClose();
+      if($('search'))$('search').value='';
+      if($('eid'))$('eid').value='';
+      if($('dept'))$('dept').value='';
+      if($('prev'))$('prev').textContent='';
+      ['msg','xmsg1','xmsg2','rmsg','amsg','mmsg','emsg'].forEach(function(id){if($(id)){$(id).textContent='';$(id).className='msg'}});
+      if($('rstAllowed'))$('rstAllowed').checked=false;
+      if($('rstEvent'))$('rstEvent').checked=false;
+      closeFullResetConfirm();
+      resetStageVisuals();
+      save(true);
+      render();
+      renderLive();
+      renderSetup();
+      rm.textContent='✅ Full system reset complete. All selected data has been cleared locally and synced to cloud.';
+      rm.className='msg ok';
+    };
   }
   $('idRows').onclick=function(e){
     var k=e.target.getAttribute('data-setid');if(!k||!CREDENTIALS[k])return;
@@ -2373,7 +2563,7 @@ body.pres nav,body.pres .count>div{display:none}
     }
     return r || null;
   }
-  function resetStage(){
+  function resetStageVisuals(){
     $('dname').textContent='Ready to draw';
     $('stage').className='panel stage';
     if ($('pname')) $('pname').textContent='Ready to Spin';
@@ -2392,6 +2582,9 @@ body.pres nav,body.pres .count>div{display:none}
     if (ww) ww.resetWinner();
     lastWonCelebrated = null;
     updateWheelsPool(true);
+  }
+  function resetStage(){
+    resetStageVisuals();
     liveSet({phase:'idle', name:'Ready to Spin', meta:'Click the wheel or press the button to spin.'});
   }
   function poolFor(r){
@@ -2524,13 +2717,16 @@ body.pres nav,body.pres .count>div{display:none}
   };
   $('clearAll').onclick=function(){
     if(employees.length&&confirm('Delete all registrations and winners? This cannot be undone.')){
-      employees=[];winners=[];save();render();
-      $('dname').textContent='Ready to draw';$('stage').className='panel stage';
+      employees=[];winners=[];resetAt=Date.now();
+      live={phase:'idle',name:'Ready to Spin',meta:'Click the wheel or press the button to spin.',ts:resetAt};
+      resetStageVisuals();save(true);render();renderLive();
     }
   };
   $('clearWin').onclick=function(){
     if(winners.length&&confirm('Reset the winners list?')){
-      winners=[];save();render();$('dname').textContent='Ready to draw';$('stage').className='panel stage';
+      winners=[];resetAt=Date.now();
+      live={phase:'idle',name:'Ready to Spin',meta:'Click the wheel or press the button to spin.',ts:resetAt};
+      resetStageVisuals();save(true);render();renderLive();
     }
   };
 

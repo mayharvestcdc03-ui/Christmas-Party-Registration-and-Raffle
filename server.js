@@ -22,6 +22,8 @@ const freshState = () => ({
   live: null,
   log: [],
   evInfo: {},
+  activeId: null,
+  resetAt: 0,
   lastUpdated: new Date().toISOString()
 });
 
@@ -40,6 +42,8 @@ function loadData() {
         live: parsed.live || null,
         log: Array.isArray(parsed.log) ? parsed.log : [],
         evInfo: parsed.evInfo && typeof parsed.evInfo === 'object' ? parsed.evInfo : {},
+        activeId: parsed.activeId || null,
+        resetAt: Number(parsed.resetAt) || 0,
         lastUpdated: parsed.lastUpdated || new Date().toISOString()
       };
     }
@@ -73,7 +77,33 @@ function saveData(data) {
 function mergeRaffleData(serverState, incoming) {
   if (!incoming || typeof incoming !== 'object') return serverState;
 
-  const result = { ...serverState };
+  const srvResetAt = Number(serverState.resetAt) || 0;
+  const inResetAt = Number(incoming.resetAt) || 0;
+
+  // Stale client guard: ignore pre-reset data from clients that haven't synced the reset yet
+  if (inResetAt < srvResetAt) {
+    return serverState;
+  }
+
+  // Authoritative reset / replace
+  if (incoming.forceReplace === true || inResetAt > srvResetAt) {
+    return {
+      employees: Array.isArray(incoming.employees) ? incoming.employees : [],
+      winners: Array.isArray(incoming.winners) ? incoming.winners : [],
+      allowed: Array.isArray(incoming.allowed) ? incoming.allowed : [],
+      pending: Array.isArray(incoming.pending) ? incoming.pending : [],
+      ids: (incoming.ids && typeof incoming.ids === 'object') ? incoming.ids : (serverState.ids || {}),
+      rounds: Array.isArray(incoming.rounds) ? incoming.rounds : [],
+      log: Array.isArray(incoming.log) ? incoming.log : [],
+      evInfo: (incoming.evInfo && typeof incoming.evInfo === 'object') ? incoming.evInfo : {},
+      activeId: incoming.activeId !== undefined ? incoming.activeId : null,
+      live: incoming.live !== undefined ? incoming.live : null,
+      resetAt: inResetAt > srvResetAt ? inResetAt : Date.now(),
+      lastUpdated: new Date().toISOString()
+    };
+  }
+
+  const result = { ...serverState, resetAt: srvResetAt };
 
   // 1. Employees (registered attendees)
   if (Array.isArray(incoming.employees)) {
@@ -236,6 +266,47 @@ const server = http.createServer((req, res) => {
         }
       } catch (err) {
         console.error('[MHC Raffle Server] JSON parse error on sync:', err.message);
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        return res.end(JSON.stringify({ error: 'Malformed JSON payload' }));
+      }
+    });
+    return;
+  }
+
+  // POST /api/reset -> Authoritative reset / replace of raffle state
+  if (pathname === '/api/reset' && req.method === 'POST') {
+    let body = '';
+    req.on('data', chunk => {
+      body += chunk;
+      if (body.length > 15 * 1024 * 1024) {
+        res.writeHead(413, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'Payload too large' }));
+        req.destroy();
+      }
+    });
+
+    req.on('end', () => {
+      try {
+        const payload = body ? JSON.parse(body) : {};
+        const currentState = loadData();
+        payload.forceReplace = true;
+        payload.resetAt = Math.max(Number(payload.resetAt) || 0, (Number(currentState.resetAt) || 0) + 1, Date.now());
+        const nextState = mergeRaffleData(currentState, payload);
+
+        const success = saveData(nextState);
+        if (success) {
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          return res.end(JSON.stringify({
+            success: true,
+            data: nextState,
+            lastUpdated: nextState.lastUpdated
+          }));
+        } else {
+          res.writeHead(500, { 'Content-Type': 'application/json' });
+          return res.end(JSON.stringify({ error: 'Failed to write data on server' }));
+        }
+      } catch (err) {
+        console.error('[MHC Raffle Server] JSON parse error on reset:', err.message);
         res.writeHead(400, { 'Content-Type': 'application/json' });
         return res.end(JSON.stringify({ error: 'Malformed JSON payload' }));
       }
