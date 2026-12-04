@@ -520,6 +520,9 @@ body.wall-active #wall,
 body.pres nav,body.pres .count>div{display:none}
 .tag{font-size:.8rem;padding:2px 8px;border-radius:99px;background:var(--win);color:var(--ink)}
 .tag.on{background:var(--pine);color:var(--pine-ink)}
+.tag.win-badge{background:var(--win);color:var(--ink);border:1px solid var(--gold);font-weight:700}
+.pager{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 4px 2px;flex-wrap:wrap;font-size:.88rem;color:var(--muted)}
+.pager-btns{display:flex;gap:6px;align-items:center}
 .stage{text-align:center;padding:44px 20px 32px;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:420px;position:relative;background:radial-gradient(circle at center, var(--surface) 25%, var(--bg) 100%);border-radius:18px}
 .stage .name{font:700 clamp(2.8rem,9.5vw,5.8rem)/1.08 "Young Serif",Georgia,serif;min-height:1.25em;color:var(--pine);word-break:break-word;margin:12px 0}
 .stage .meta{color:var(--muted);min-height:1.5em;margin:2px 0 18px;font-size:clamp(1rem,2.2vw,1.45rem);font-weight:600}
@@ -725,6 +728,7 @@ body.pres nav,body.pres .count>div{display:none}
     <div class="tools">
       <h2 id="atitle">Allowed employees</h2>
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+        <input id="asearch" type="search" placeholder="Search name, ID or agency" aria-label="Search allowed employees">
         <button class="btn small" id="expRegisteredAllowed" style="background:var(--pine);color:var(--pine-ink);font-weight:700">📊 Download Registered Employees (Excel)</button>
         <button class="btn alt small" id="clearAllowed">Remove list</button>
       </div>
@@ -804,7 +808,7 @@ body.pres nav,body.pres .count>div{display:none}
 
 <script>
 (function(){
-  var KEY_E='xmasRaffle.employees', KEY_W='xmasRaffle.winners', KEY_A='xmasRaffle.allowed', KEY_P='xmasRaffle.pending', KEY_I='xmasRaffle.ids2', KEY_R='xmasRaffle.rounds', KEY_L='xmasRaffle.log', KEY_V='xmasRaffle.event', KEY_RST='xmasRaffle.resetAt';
+  var KEY_E='xmasRaffle.employees', KEY_W='xmasRaffle.winners', KEY_A='xmasRaffle.allowed', KEY_P='xmasRaffle.pending', KEY_PM='xmasRaffle.pendingRecs', KEY_I='xmasRaffle.ids2', KEY_R='xmasRaffle.rounds', KEY_L='xmasRaffle.log', KEY_V='xmasRaffle.event', KEY_RST='xmasRaffle.resetAt', KEY_ERST='xmasRaffle.empResetAt', KEY_WRST='xmasRaffle.winResetAt', KEY_ARST='xmasRaffle.allowedResetAt', KEY_EDEL='xmasRaffle.empDeleted', KEY_WDEL='xmasRaffle.winDeleted';
   var AGENCIES=['MHC','Workbridge','Multi','Top Jinzai','BLGM','Omnichron'];
   function canon(s){var n=norm(s);return AGENCIES.filter(function(a){return norm(a)===n})[0]||null}
   var CREDENTIALS = {
@@ -840,9 +844,83 @@ body.pres nav,body.pres .count>div{display:none}
     }
   }
 
-  var employees=load(KEY_E), winners=load(KEY_W), allowed=load(KEY_A), pending=load(KEY_P), ids=loadObj(KEY_I), rounds=load(KEY_R), log=load(KEY_L), evInfo=loadObj(KEY_V), live=null, drawBy=null, dbh=null, seen={}, synced={}, activeId=null, resetAt=Number(localStorage.getItem(KEY_RST))||0;
-  var spinning=false, current='reg', last=Date.now(), changing=false;
   function loadObj(k){try{var v=JSON.parse(localStorage.getItem(k));return v&&typeof v==='object'&&!Array.isArray(v)?v:{}}catch(e){return {}}}
+  function load(k){try{var v=JSON.parse(localStorage.getItem(k));return Array.isArray(v)?v:[]}catch(e){return []}}
+
+  var baseAllowed=load(KEY_A), employees=load(KEY_E), winners=load(KEY_W).map(function(w){
+    var c=Object.assign({},w);
+    if(c.sig){c.hasSig=true;delete c.sig;}
+    return c;
+  });
+  var pending=load(KEY_P), pendingRecords=loadObj(KEY_PM), ids=loadObj(KEY_I), rounds=load(KEY_R), log=load(KEY_L), evInfo=loadObj(KEY_V);
+  var empDeleted=loadObj(KEY_EDEL), winDeleted=loadObj(KEY_WDEL);
+  var live=null, drawBy=null, dbh=null, seen={}, synced={}, activeId=null;
+  var resetAt=Number(localStorage.getItem(KEY_RST))||0;
+  var empResetAt=Number(localStorage.getItem(KEY_ERST))||0;
+  var winResetAt=Number(localStorage.getItem(KEY_WRST))||0;
+  var allowedResetAt=Number(localStorage.getItem(KEY_ARST))||0;
+  var sigCache={};
+  var allowed=[];
+  var PAGE_SIZE=50, regPage=1, allowPage=1;
+  var spinning=false, current='reg', last=Date.now(), changing=false;
+
+  function norm(s){return String(s||'').trim().replace(/\s+/g,' ').toLowerCase()}
+  function idKey(id){
+    return norm(id).replace(/[^a-z0-9.-]/g,function(ch){
+      return '_'+ch.charCodeAt(0).toString(16)+'_';
+    });
+  }
+  function stripSig(w){
+    if(!w||typeof w!=='object')return w;
+    var c=Object.assign({},w);
+    if(c.sig){c.hasSig=true;delete c.sig;}
+    return c;
+  }
+  function rebuildPendingAndAllowed(){
+    var allowEpoch=Math.max(resetAt,allowedResetAt);
+    var map={}, list=[];
+    baseAllowed.forEach(function(a){
+      if(a&&a.id){
+        var k=norm(a.id);
+        if(!map[k]){map[k]=a;list.push(a);}
+      }
+    });
+    Object.keys(pendingRecords).forEach(function(k){
+      var rec=pendingRecords[k];
+      if(!rec||!rec.id)return;
+      if(rec.status==='approved'&&(Number(rec.resetAt)||0)>=allowEpoch){
+        var nk=norm(rec.id);
+        if(!map[nk]){
+          var item={name:rec.name,id:rec.id,dept:rec.dept,unit:rec.unit||''};
+          map[nk]=item;list.push(item);
+        }
+      }
+    });
+    allowed=list;
+
+    var empMap={}, pendList=[];
+    employees.forEach(function(e){if(e&&e.id)empMap[norm(e.id)]=1;});
+    Object.keys(pendingRecords).forEach(function(k){
+      var rec=pendingRecords[k];
+      if(!rec||!rec.id)return;
+      if(rec.status==='pending'&&(Number(rec.resetAt)||0)>=resetAt){
+        var nk=norm(rec.id);
+        if(!map[nk]&&!empMap[nk]){
+          pendList.push({name:rec.name,id:rec.id,dept:rec.dept,unit:rec.unit||'',updatedAt:rec.updatedAt||0});
+        }
+      }
+    });
+    pendList.sort(function(a,b){return Number(a.updatedAt||0)-Number(b.updatedAt||0);});
+    pending=pendList;
+  }
+  // Seed pendingRecords from legacy localStorage pending if empty
+  if(pending.length&&!Object.keys(pendingRecords).length){
+    pending.forEach(function(p){
+      if(p&&p.id)pendingRecords[norm(p.id)]={name:p.name,id:p.id,dept:p.dept,unit:p.unit||'',status:'pending',resetAt:resetAt,updatedAt:Date.now()};
+    });
+  }
+  rebuildPendingAndAllowed();
+
   function sha(s){
     try{return crypto.subtle.digest('SHA-256',new TextEncoder().encode('xmas|'+s)).then(function(b){
       return Array.prototype.map.call(new Uint8Array(b),function(x){return ('0'+x.toString(16)).slice(-2)}).join('')})}
@@ -850,16 +928,46 @@ body.pres nav,body.pres .count>div{display:none}
   }
   var $=function(id){return document.getElementById(id)};
 
-  function load(k){try{var v=JSON.parse(localStorage.getItem(k));return Array.isArray(v)?v:[]}catch(e){return []}}
-  function save(forceReplace){
+  function saveLocalOnly(){
+    try{
+      var cleanWinners=winners.map(stripSig);
+      localStorage.setItem(KEY_E,JSON.stringify(employees));
+      localStorage.setItem(KEY_W,JSON.stringify(cleanWinners));
+      localStorage.setItem(KEY_A,JSON.stringify(baseAllowed));
+      localStorage.setItem(KEY_P,JSON.stringify(pending));
+      localStorage.setItem(KEY_PM,JSON.stringify(pendingRecords));
+      localStorage.setItem(KEY_I,JSON.stringify(ids));
+      localStorage.setItem(KEY_R,JSON.stringify(rounds));
+      localStorage.setItem(KEY_L,JSON.stringify(log));
+      localStorage.setItem(KEY_V,JSON.stringify(evInfo));
+      localStorage.setItem(KEY_RST,String(resetAt));
+      localStorage.setItem(KEY_ERST,String(empResetAt));
+      localStorage.setItem(KEY_WRST,String(winResetAt));
+      localStorage.setItem(KEY_ARST,String(allowedResetAt));
+      localStorage.setItem(KEY_EDEL,JSON.stringify(empDeleted));
+      localStorage.setItem(KEY_WDEL,JSON.stringify(winDeleted));
+    }catch(e){console.warn('[MHC] localStorage save warning:',e)}
+  }
+  function save(forceReplace, skipCloud){
     try{push()}catch(e){}
-    try{localStorage.setItem(KEY_E,JSON.stringify(employees));localStorage.setItem(KEY_W,JSON.stringify(winners));localStorage.setItem(KEY_A,JSON.stringify(allowed));localStorage.setItem(KEY_P,JSON.stringify(pending));localStorage.setItem(KEY_I,JSON.stringify(ids));localStorage.setItem(KEY_R,JSON.stringify(rounds));localStorage.setItem(KEY_L,JSON.stringify(log));localStorage.setItem(KEY_V,JSON.stringify(evInfo));localStorage.setItem(KEY_RST,String(resetAt))}catch(e){}
-    try{pushServerData(!!forceReplace)}catch(e){}
+    saveLocalOnly();
+    if(!skipCloud){try{pushServerData(!!forceReplace)}catch(e){}}
   }
   function esc(s){return String(s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
   function say(t,cls){var m=$('msg');m.textContent=t;m.className='msg '+(cls||'')}
 
   var TABS={reg:'reg',list:'allow',man:'manual',draw:'draw',pick:'pick',wall:'wall',sum:'sum',event:'evsec',setup:'setup'};
+  function renderForTab(which){
+    if(which==='reg')renderRegisteredList();
+    else if(which==='list'){renderAllowed();renderPending();}
+    else if(which==='man')renderPending();
+    else if(which==='draw'){renderWinners();renderRounds();renderDrawInfo();renderLog();loadMissingSignatures();}
+    else if(which==='pick'){renderDrawInfo();if(typeof updateWheelsPool==='function')updateWheelsPool();}
+    else if(which==='wall'){renderDrawInfo();renderWallWinners();if(typeof updateWheelsPool==='function')updateWheelsPool();}
+    else if(which==='sum')renderSummary();
+    else if(which==='event')renderEvent();
+    else if(which==='setup')renderSetup();
+  }
   function tab(which,note,chg){
     current=which;changing=!!chg;
     var open=isOpen(which)&&!changing;
@@ -898,8 +1006,10 @@ body.pres nav,body.pres .count>div{display:none}
       $('lmsg').textContent=note||'';$('lmsg').className='msg '+(note?'ok':'');
       setTimeout(function(){$('lid').focus()},100);
     }
-    if(open&&which==='draw')renderDrawInfo();
-    if(open&&which==='setup')renderSetup();
+    if(open){
+      renderForTab(which);
+      if(which==='wall'||which==='pick')renderLive();
+    }
     if(which!=='setup'||!open)closeFullResetConfirm();
     if(open&&(which==='pick'||which==='wall'||which==='draw')){
       setTimeout(function(){
@@ -915,23 +1025,47 @@ body.pres nav,body.pres .count>div{display:none}
   ['pick','wall','sum','event','setup'].forEach(function(k){$('t-'+k).onclick=function(){tab(k)}});
   $('t-draw').onclick=function(){tab('draw')};
 
-  function render(){
-    $('total').textContent=employees.length;renderAllowed();renderPending();
-    var q=$('search').value.trim().toLowerCase();
+  function pagerHtml(kind, page, totalPages, startIdx, endIdx, totalRows){
+    if(totalRows<=PAGE_SIZE)return '';
+    return '<div class="pager"><span>Showing '+(startIdx+1)+'–'+endIdx+' of '+totalRows+'</span>'+
+      '<div class="pager-btns"><button class="btn alt small" type="button" data-pg="'+kind+'" data-dir="-1"'+(page<=1?' disabled':'')+'>Prev</button>'+
+      '<span>Page '+page+' of '+totalPages+'</span>'+
+      '<button class="btn alt small" type="button" data-pg="'+kind+'" data-dir="1"'+(page>=totalPages?' disabled':'')+'>Next</button></div></div>';
+  }
+  function renderRegisteredList(){
+    var wonMap={};
+    winners.forEach(function(w){if(w&&w.id)wonMap[norm(w.id)]=1;});
+    var q=($('search')?$('search').value:'').trim().toLowerCase();
     var rows=employees.filter(function(e){return !q||(e.name+' '+e.id+' '+e.dept+' '+(e.unit||'')).toLowerCase().indexOf(q)>-1});
     if(!rows.length){
       $('list').innerHTML='<div class="empty">'+(employees.length?'No one matches your search.':'No one has registered yet. Add the first employee above.')+'</div>';
-    }else{
-      $('list').innerHTML='<table><thead><tr><th>Name</th><th>Employee number</th><th>Agency</th><th>Department</th><th></th></tr></thead><tbody>'+
-        rows.map(function(e){return '<tr><td>'+esc(e.name)+'</td><td>'+esc(e.id)+'</td><td>'+esc(e.dept||'–')+'</td><td>'+esc(e.unit||'–')+
-          '</td><td><button class="btn alt small" data-rm="'+esc(e.id)+'">Remove</button></td></tr>'}).join('')+'</tbody></table>';
+      return;
     }
-    renderWinners();renderRounds();renderDrawInfo();renderExtra();
-    if(typeof renderResetStats==='function')renderResetStats();
-    if(typeof updateWheelsPool==='function')updateWheelsPool();
+    var totalPages=Math.max(1,Math.ceil(rows.length/PAGE_SIZE));
+    if(regPage>totalPages)regPage=totalPages;
+    if(regPage<1)regPage=1;
+    var start=(regPage-1)*PAGE_SIZE, end=Math.min(rows.length,start+PAGE_SIZE), slice=rows.slice(start,end);
+    $('list').innerHTML='<table><thead><tr><th>Name</th><th>Employee number</th><th>Agency</th><th>Department</th><th></th></tr></thead><tbody>'+
+      slice.map(function(e){
+        var isWon=!!wonMap[norm(e.id)];
+        return '<tr><td>'+esc(e.name)+(isWon?' <span class="tag win-badge">🏆 Winner</span>':'')+'</td><td>'+esc(e.id)+'</td><td>'+esc(e.dept||'–')+'</td><td>'+esc(e.unit||'–')+
+          '</td><td><button class="btn alt small" data-rm="'+esc(e.id)+'">Remove</button></td></tr>';
+      }).join('')+'</tbody></table>'+pagerHtml('reg',regPage,totalPages,start,end,rows.length);
+  }
+  function render(){
+    $('total').textContent=employees.length;
+    $('gate').textContent=allowed.length?'':'Registration is closed. Ask the organizer to upload the employee list first.';
+    renderEvent();
+    if(current==='reg'){renderPrev();renderRegisteredList();}
+    else if(current==='list'){renderAllowed();renderPending();}
+    else if(current==='man')renderPending();
+    else if(current==='draw'){renderWinners();renderRounds();renderDrawInfo();renderLog();loadMissingSignatures();}
+    else if(current==='pick'){renderDrawInfo();if(typeof updateWheelsPool==='function')updateWheelsPool();}
+    else if(current==='wall'){renderDrawInfo();renderWallWinners();if(typeof updateWheelsPool==='function')updateWheelsPool();}
+    else if(current==='sum')renderSummary();
+    else if(current==='setup'&&typeof renderResetStats==='function')renderResetStats();
   }
 
-  function norm(s){return String(s||'').trim().replace(/\s+/g,' ').toLowerCase()}
   function amsg(t,c){var m=$('amsg');m.textContent=t;m.className='msg '+(c||'')}
   function parseCSV(text){
     var rows=[],row=[],cur='',q=false,i,c;
@@ -958,21 +1092,57 @@ body.pres nav,body.pres .count>div{display:none}
       seen[k]=1;list.push({name:r[0],id:r[1],dept:r[2],unit:r[3]||''});
     });
     if(!list.length){amsg('No valid rows found. Each line needs a name, employee number and a valid agency (MHC, Workbridge, Multi, Top Jinzai, BLGM or Omnichron).','err');return}
-    allowed=list;save();render();
+    baseAllowed=list;
+    allowedResetAt=Date.now();
+    allowPage=1;
+    rebuildPendingAndAllowed();
+    saveLocalOnly();
+    syncAllowed();
+    syncMeta();
+    if(API_BASE!==null)pushServerData(false);
+    render();
     amsg(list.length+' employees loaded'+(skipped?' ('+skipped+' rows skipped for missing details, repeated employee numbers or unknown agencies'+(Object.keys(unknown).length?': '+Object.keys(unknown).join(', '):'')+')':'')+'.','ok');
   }
   function renderAllowed(){
-    var regd={},ag={};
-    employees.forEach(function(e){regd[norm(e.id)]=1});
-    allowed.forEach(function(a){ag[a.dept]=1});
+    var regd={},wonMap={};
+    employees.forEach(function(e){if(e&&e.id)regd[norm(e.id)]=1});
+    winners.forEach(function(w){if(w&&w.id)wonMap[norm(w.id)]=1});
     $('atitle').textContent='Allowed employees ('+allowed.length+')';
-    
     $('gate').textContent=allowed.length?'':'Registration is closed. Ask the organizer to upload the employee list first.';
     renderPrev();
-    $('alist').innerHTML=allowed.length?'<table><thead><tr><th>Name</th><th>Employee number</th><th>Agency</th><th>Department</th><th>Status</th></tr></thead><tbody>'+
-      allowed.map(function(a){var on=regd[norm(a.id)];return '<tr><td>'+esc(a.name)+'</td><td>'+esc(a.id)+'</td><td>'+esc(a.dept)+'</td><td>'+esc(a.unit||'–')+'</td><td><span class="tag'+(on?' on':'')+'">'+(on?'Registered':'Not yet')+'</span></td></tr>'}).join('')+'</tbody></table>'
-      :'<div class="empty">No list yet. Upload a CSV or paste your employees above.</div>';
+    if(!allowed.length){
+      $('alist').innerHTML='<div class="empty">No list yet. Upload a CSV or paste your employees above.</div>';
+      return;
+    }
+    var q=($('asearch')?$('asearch').value:'').trim().toLowerCase();
+    var rows=allowed.filter(function(a){return !q||(a.name+' '+a.id+' '+a.dept+' '+(a.unit||'')).toLowerCase().indexOf(q)>-1});
+    if(!rows.length){
+      $('alist').innerHTML='<div class="empty">No one matches your search.</div>';
+      return;
+    }
+    var totalPages=Math.max(1,Math.ceil(rows.length/PAGE_SIZE));
+    if(allowPage>totalPages)allowPage=totalPages;
+    if(allowPage<1)allowPage=1;
+    var start=(allowPage-1)*PAGE_SIZE, end=Math.min(rows.length,start+PAGE_SIZE), slice=rows.slice(start,end);
+    $('alist').innerHTML='<table><thead><tr><th>Name</th><th>Employee number</th><th>Agency</th><th>Department</th><th>Status</th></tr></thead><tbody>'+
+      slice.map(function(a){
+        var k=norm(a.id), on=!!regd[k], won=!!wonMap[k];
+        var st=won?'<span class="tag on">Registered</span> <span class="tag win-badge">🏆 Winner</span>':(on?'<span class="tag on">Registered</span>':'<span class="tag">Not yet</span>');
+        return '<tr><td>'+esc(a.name)+'</td><td>'+esc(a.id)+'</td><td>'+esc(a.dept)+'</td><td>'+esc(a.unit||'–')+'</td><td>'+st+'</td></tr>';
+      }).join('')+'</tbody></table>'+pagerHtml('allow',allowPage,totalPages,start,end,rows.length);
   }
+  $('list').addEventListener('click',function(e){
+    var btn=e.target&&e.target.closest?e.target.closest('button[data-pg="reg"]'):null;
+    if(!btn)return;
+    regPage+=Number(btn.getAttribute('data-dir'))||0;
+    renderRegisteredList();
+  });
+  $('alist').addEventListener('click',function(e){
+    var btn=e.target&&e.target.closest?e.target.closest('button[data-pg="allow"]'):null;
+    if(!btn)return;
+    allowPage+=Number(btn.getAttribute('data-dir'))||0;
+    renderAllowed();
+  });
   $('file').onchange=function(){
     var f=this.files[0];if(!f)return;
     var r=new FileReader();
@@ -981,7 +1151,19 @@ body.pres nav,body.pres .count>div{display:none}
     r.readAsText(f);this.value='';
   };
   $('load').onclick=function(){var t=$('paste').value;if(!t.trim()){amsg('Paste the list first.','err');return}importList(t);$('paste').value=''};
-  $('clearAllowed').onclick=function(){if(allowed.length&&confirm('Remove the allowed list? No one can register until a new list is loaded.')){allowed=[];resetAt=Date.now();save(true);render()}};
+  $('clearAllowed').onclick=function(){
+    if(allowed.length&&confirm('Remove the allowed list? No one can register until a new list is loaded.')){
+      baseAllowed=[];
+      allowedResetAt=Date.now();
+      allowPage=1;
+      rebuildPendingAndAllowed();
+      saveLocalOnly();
+      syncAllowed();
+      syncMeta();
+      if(API_BASE!==null)pushServerData(true);
+      render();
+    }
+  };
 
   $('unlock').onclick=function(){
     var v=$('lid').value.trim();
@@ -1045,13 +1227,19 @@ body.pres nav,body.pres .count>div{display:none}
   $('chgId').onclick=function(){tab(current,'',true)};
   $('cancelChg').onclick=function(){tab(current)};
   ['click','keydown'].forEach(function(ev){document.addEventListener(ev,function(){last=Date.now()})});
-  setInterval(function(){if(currentUser&&Date.now()-last>900000){currentUser=null;sessionStorage.removeItem('mhc_user');updateUserBadge();tab(current,'Session locked due to inactivity.')}},30000);
+  setInterval(function(){
+    if(currentUser==='wall'||current==='wall'||(currentUser==='picker'&&current==='pick'))return;
+    if(currentUser&&Date.now()-last>900000){currentUser=null;sessionStorage.removeItem('mhc_user');updateUserBadge();tab(current,'Session locked due to inactivity.')}
+  },30000);
 
   function ptable(act){
     if(!pending.length)return '<div class="empty">'+(act?'Nothing to approve.':'No entries waiting for approval.')+'</div>';
     return '<table><thead><tr><th>Name</th><th>Employee number</th><th>Agency</th><th>Department</th>'+(act?'<th></th>':'<th>Status</th>')+'</tr></thead><tbody>'+
-      pending.map(function(p,i){return '<tr><td>'+esc(p.name)+'</td><td>'+esc(p.id)+'</td><td>'+esc(p.dept)+'</td><td>'+esc(p.unit||'–')+'</td><td>'+
-        (act?'<button class="btn small" type="button" data-aq="'+i+'">Approve and qualify</button> <button class="btn alt small" type="button" data-ap="'+i+'">Approve entry only</button> <button class="btn alt small" type="button" data-rj="'+i+'">Reject</button>':'<span class="tag">Pending</span>')+'</td></tr>'}).join('')+'</tbody></table>';
+      pending.map(function(p){
+        var pid=esc(p.id);
+        return '<tr><td>'+esc(p.name)+'</td><td>'+pid+'</td><td>'+esc(p.dept)+'</td><td>'+esc(p.unit||'–')+'</td><td>'+
+          (act?'<button class="btn small" type="button" data-aq="'+pid+'">Approve and qualify</button> <button class="btn alt small" type="button" data-ap="'+pid+'">Approve entry only</button> <button class="btn alt small" type="button" data-rj="'+pid+'">Reject</button>':'<span class="tag">Pending</span>')+'</td></tr>';
+      }).join('')+'</tbody></table>';
   }
   function renderPending(){
     var canAct = currentUser && (currentUser === 'accounting' || currentUser === 'admin' || currentUser === 'president');
@@ -1074,23 +1262,36 @@ body.pres nav,body.pres .count>div{display:none}
     var r = btn.getAttribute('data-rj');
     if(q == null && a == null && r == null) return;
 
-    var i = +(q != null ? q : (a != null ? a : r));
-    var p = pending[i];
+    var targetId = q != null ? q : (a != null ? a : r);
+    var p = pending.filter(function(item){ return item && norm(item.id) === norm(targetId); })[0];
     if(!p) return;
 
     var empName = p.name || 'Employee';
-    if(r == null){
-      var rec = { name: p.name, id: p.id, dept: p.dept, unit: p.unit || '' };
-      if(!allowed.some(function(x){ return norm(x.id) === norm(p.id); })) {
-        allowed.push(rec);
-      }
-      if(q != null && !employees.some(function(x){ return norm(x.id) === norm(p.id); })) {
-        employees.push(Object.assign({ at: Date.now() }, rec));
-      }
+    var nk = norm(p.id);
+    var nowTs = Date.now();
+    var pendRec = {
+      name: p.name,
+      id: p.id,
+      dept: p.dept,
+      unit: p.unit || '',
+      status: (r != null) ? 'rejected' : 'approved',
+      resetAt: (r != null) ? resetAt : Math.max(resetAt, allowedResetAt),
+      updatedAt: nowTs
+    };
+    pendingRecords[nk] = pendRec;
+
+    var newEmp = null;
+    if(r == null && q != null && !employees.some(function(x){ return norm(x.id) === nk; })) {
+      newEmp = { name: p.name, id: p.id, dept: p.dept, unit: p.unit || '', at: nowTs };
+      delete empDeleted[nk];
+      employees.push(newEmp);
     }
 
-    pending.splice(i, 1);
-    save();
+    rebuildPendingAndAllowed();
+    saveLocalOnly();
+    syncPending(pendRec);
+    if(newEmp) syncEmployee(newEmp);
+    if(API_BASE !== null) pushServerData(false);
     render();
 
     var msg = (r != null)
@@ -1219,12 +1420,42 @@ body.pres nav,body.pres .count>div{display:none}
   cv.addEventListener('pointermove',function(e){if(!drawing)return;var p=sigPos(e);cx.lineTo(p.x,p.y);cx.stroke()});
   ['pointerup','pointercancel','pointerleave'].forEach(function(ev){cv.addEventListener(ev,function(){drawing=false})});
   function sigClose(){sigIdx=-1;$('sigPanel').hidden=true}
-  function claim(sig){var w=winners[sigIdx];if(!w)return;w.claimed=Date.now();if(sig)w.sig=sig;else delete w.sig;save();sigClose();render()}
+  function compressSig(){
+    try{
+      var off=document.createElement('canvas');
+      off.width=360;off.height=120;
+      var octx=off.getContext('2d');
+      octx.fillStyle='#fff';
+      octx.fillRect(0,0,360,120);
+      octx.drawImage(cv,0,0,360,120);
+      var jpg=off.toDataURL('image/jpeg',0.68);
+      if(jpg&&jpg.indexOf('data:image/jpeg')===0)return jpg;
+    }catch(e){}
+    return cv.toDataURL('image/png');
+  }
+  function claim(sig){
+    var w=winners[sigIdx];if(!w)return;
+    w.claimed=Date.now();
+    delete w.sig;
+    var nk=norm(w.id);
+    if(sig){
+      w.hasSig=true;
+      sigCache[nk]=sig;
+    }else{
+      delete w.hasSig;
+      delete sigCache[nk];
+    }
+    saveLocalOnly();
+    syncWinner(w, sig || null);
+    if(API_BASE!==null)pushServerData(false);
+    sigClose();
+    render();
+  }
   $('sigClear').onclick=sigClear;
   $('sigCancel').onclick=sigClose;
   $('sigSave').onclick=function(){
     if(!dirty){$('xmsg2').textContent='Sign in the box first, or choose Mark claimed without signature.';$('xmsg2').className='msg err';return}
-    claim(cv.toDataURL('image/png'));
+    claim(compressSig());
   };
   $('sigNoSig').onclick=function(){claim(null)};
   $('winners').onclick=function(e){
@@ -1235,7 +1466,15 @@ body.pres nav,body.pres .count>div{display:none}
       $('sigWho').textContent='Claim for '+w.name+' (employee number '+w.id+')';
       $('xmsg2').textContent='';$('sigPanel').hidden=false;$('sigPanel').scrollIntoView({block:'nearest'});
     }else if(u!=null){
-      var x=winners[+u];if(x){delete x.claimed;delete x.sig;save();render()}
+      var x=winners[+u];
+      if(x){
+        delete x.claimed;delete x.sig;delete x.hasSig;
+        delete sigCache[norm(x.id)];
+        saveLocalOnly();
+        syncWinner(x, null);
+        if(API_BASE!==null)pushServerData(false);
+        render();
+      }
     }
   };
 
@@ -1244,7 +1483,7 @@ body.pres nav,body.pres .count>div{display:none}
   }
   var SK={employees:function(){return employees},winners:function(){return winners},rounds:function(){return rounds},allowed:function(){return allowed},pending:function(){return pending},ids:function(){return ids},evInfo:function(){return evInfo},log:function(){return log}};
   function apply(k,v){
-    if(k==='employees')employees=v;else if(k==='winners')winners=v;else if(k==='rounds')rounds=v;else if(k==='allowed')allowed=v;
+    if(k==='employees')employees=v;else if(k==='winners')winners=v;else if(k==='rounds')rounds=v;else if(k==='allowed')baseAllowed=v;
     else if(k==='pending')pending=v;else if(k==='ids'){ids=v;seedIds()}else if(k==='evInfo')evInfo=v;else if(k==='log')log=v;
   }
   function push(){
@@ -1256,197 +1495,669 @@ body.pres nav,body.pres .count>div{display:none}
     });
   }
 
-  // Universal Cloud Backend Endpoint (Render & Multi-Device Sync)
+  // Local/Render API only when running on localhost or onrender.com (Cloudflare Workers / GitHub Pages use Supabase directly)
   var API_BASE = (function() {
     try {
       var h = window.location.hostname;
-      if (h === 'localhost' || h === '127.0.0.1' || h === '') {
-        return '';
-      }
-      if (h.indexOf('onrender.com') !== -1) {
+      if (h === 'localhost' || h === '127.0.0.1' || h === '' || h.indexOf('onrender.com') !== -1) {
         return '';
       }
     } catch(e) {}
-    return 'https://may-harvest-raffle-registration.onrender.com';
+    return null;
   })();
 
-  // Supabase Cloud Sync Configuration
+  // Supabase Cloud Sync Configuration (Normalized Sharded Rows in public.party_sync)
   var SUPABASE_URL = 'https://svquyjpguhrmhzbgynsw.supabase.co';
   var SUPABASE_KEY = 'sb_publishable_J6udCVSr_aA2_LYp5QcSGQ_hMFu_wMA';
   var supabaseClient = null;
   try {
     if (window.supabase && window.supabase.createClient) {
       supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
-      console.log('[MHC] Supabase Raffle Cloud Sync active!');
+      console.log('[MHC] Supabase Raffle Sharded Cloud Sync active!');
     }
   } catch(e) {}
 
-  function applyRaffleData(d, shouldPush) {
-    if (!d) return;
-    var inResetAt = Number(d.resetAt) || 0;
-    if (inResetAt < resetAt) {
+  var fullSyncDone = false;
+  var lastSyncIso = '';
+  var isPulling = false;
+  var isDeltaPulling = false;
+  var isLivePulling = false;
+  var isSigFetching = false;
+
+  function supaUpsertRows(rows) {
+    if (!supabaseClient || !rows || !rows.length) return Promise.resolve(false);
+    var nowIso = new Date().toISOString();
+    var batch = rows.map(function(r) {
+      return { room: r.room, data: r.data, updated_at: nowIso };
+    });
+    return supabaseClient
+      .from('party_sync')
+      .upsert(batch, { onConflict: 'room' })
+      .then(function(res) {
+        if (!res.error) {
+          if ($('syncst')) $('syncst').textContent = 'Cloud Live';
+          return true;
+        }
+        console.warn('[MHC] Supabase upsert notice:', res.error);
+        return false;
+      })
+      .catch(function(err) {
+        console.warn('[MHC] Supabase upsert error:', err);
+        return false;
+      });
+  }
+
+  function syncMeta() {
+    return supaUpsertRows([{
+      room: 'raffle:meta',
+      data: {
+        evInfo: evInfo,
+        rounds: rounds,
+        activeId: activeId,
+        ids: ids,
+        resetAt: resetAt,
+        empResetAt: empResetAt,
+        winResetAt: winResetAt,
+        allowedResetAt: allowedResetAt,
+        updated: Date.now()
+      }
+    }]);
+  }
+  function syncLive() {
+    return supaUpsertRows([{
+      room: 'raffle:live',
+      data: { live: live, resetAt: resetAt, updated: Date.now() }
+    }]);
+  }
+  function syncAllowed() {
+    return supaUpsertRows([{
+      room: 'raffle:allowed',
+      data: { allowed: baseAllowed, resetAt: resetAt, allowedResetAt: allowedResetAt, updated: Date.now() }
+    }]);
+  }
+  function syncEmployee(emp) {
+    if (!emp || !emp.id) return Promise.resolve(false);
+    var epoch = Math.max(resetAt, empResetAt);
+    return supaUpsertRows([{
+      room: 'raffle:emp:' + idKey(emp.id),
+      data: Object.assign({}, emp, { resetAt: epoch })
+    }]);
+  }
+  function syncWinner(win, sigDataUrl) {
+    if (!win || !win.id) return Promise.resolve(false);
+    var epoch = Math.max(resetAt, winResetAt);
+    var cleanWin = stripSig(win);
+    cleanWin.resetAt = epoch;
+    var rows = [{
+      room: 'raffle:win:' + idKey(win.id),
+      data: cleanWin
+    }];
+    if (sigDataUrl !== undefined) {
+      rows.push({
+        room: 'raffle:sig:' + idKey(win.id),
+        data: { id: win.id, sig: sigDataUrl || null, resetAt: epoch }
+      });
+    }
+    return supaUpsertRows(rows);
+  }
+  function syncPending(pend) {
+    if (!pend || !pend.id) return Promise.resolve(false);
+    return supaUpsertRows([{
+      room: 'raffle:pend:' + idKey(pend.id),
+      data: pend
+    }]);
+  }
+  function syncLogEntry(entry) {
+    if (!entry || !entry.id) return Promise.resolve(false);
+    var epoch = Math.max(resetAt, winResetAt);
+    var t = Number(entry.t) || Date.now();
+    return supaUpsertRows([{
+      room: 'raffle:log:' + t + '_' + idKey(entry.id),
+      data: Object.assign({}, entry, { resetAt: epoch })
+    }]);
+  }
+  function bestEffortDeletePrefix(prefix) {
+    if (!supabaseClient) return Promise.resolve();
+    return supabaseClient
+      .from('party_sync')
+      .delete()
+      .like('room', prefix + '%')
+      .then(function(){})
+      .catch(function(){});
+  }
+
+  function loadMissingSignatures() {
+    if (!supabaseClient || isSigFetching) return;
+    var missing = [];
+    var seenKeys = {};
+    winners.forEach(function(w) {
+      if (w && w.id && w.hasSig) {
+        var nk = norm(w.id);
+        if (!sigCache[nk] && !seenKeys[nk]) {
+          seenKeys[nk] = 1;
+          missing.push('raffle:sig:' + idKey(w.id));
+        }
+      }
+    });
+    if (!missing.length) return;
+    isSigFetching = true;
+    var winEpoch = Math.max(resetAt, winResetAt);
+    var batch = missing.slice(0, 100);
+    supabaseClient
+      .from('party_sync')
+      .select('room, data')
+      .in('room', batch)
+      .then(function(res) {
+        if (!res.error && Array.isArray(res.data)) {
+          var gotAny = false;
+          res.data.forEach(function(row) {
+            var d = row && row.data;
+            if (d && d.id && d.sig && (Number(d.resetAt) || 0) >= winEpoch) {
+              sigCache[norm(d.id)] = d.sig;
+              gotAny = true;
+            }
+          });
+          if (gotAny && current === 'draw') {
+            renderWinners();
+          }
+        }
+      })
+      .catch(function(){})
+      .finally(function(){ isSigFetching = false; });
+  }
+
+  function applyShardedRow(room, data) {
+    if (!room || !data || typeof data !== 'object') return false;
+    var changed = false;
+
+    if (room === 'raffle:meta') {
+      var inResetAt = Number(data.resetAt) || 0;
+      if (inResetAt < resetAt) return false;
+      if (inResetAt > resetAt) {
+        var prevAllowRst = allowedResetAt;
+        resetAt = inResetAt;
+        empResetAt = Math.max(empResetAt, Number(data.empResetAt) || inResetAt);
+        winResetAt = Math.max(winResetAt, Number(data.winResetAt) || inResetAt);
+        allowedResetAt = Math.max(allowedResetAt, Number(data.allowedResetAt) || 0);
+        employees = [];
+        winners = [];
+        log = [];
+        pending = [];
+        pendingRecords = {};
+        empDeleted = {};
+        winDeleted = {};
+        sigCache = {};
+        if (allowedResetAt > prevAllowRst) {
+          baseAllowed = [];
+        }
+        rounds = Array.isArray(data.rounds) ? data.rounds : [];
+        activeId = data.activeId || null;
+        if (data.ids && typeof data.ids === 'object') ids = data.ids;
+        evInfo = (data.evInfo && typeof data.evInfo === 'object') ? data.evInfo : {};
+        live = { phase: 'idle', name: 'Ready to Spin', meta: 'Click the wheel or press the button to spin.', ts: inResetAt };
+        sigClose();
+        if (typeof resetStageVisuals === 'function') resetStageVisuals();
+        renderLive();
+        return true;
+      }
+
+      var inEmpRst = Number(data.empResetAt) || 0;
+      if (inEmpRst > empResetAt) {
+        empResetAt = inEmpRst;
+        employees = [];
+        empDeleted = {};
+        changed = true;
+      }
+      var inWinRst = Number(data.winResetAt) || 0;
+      if (inWinRst > winResetAt) {
+        winResetAt = inWinRst;
+        winners = [];
+        log = [];
+        winDeleted = {};
+        sigCache = {};
+        if (typeof resetStageVisuals === 'function') resetStageVisuals();
+        changed = true;
+      }
+      var inAllowRst = Number(data.allowedResetAt) || 0;
+      if (inAllowRst > allowedResetAt) {
+        allowedResetAt = inAllowRst;
+        baseAllowed = [];
+        changed = true;
+      }
+
+      if (Array.isArray(data.rounds) && JSON.stringify(data.rounds) !== JSON.stringify(rounds)) {
+        rounds = data.rounds;
+        changed = true;
+      }
+      if (data.evInfo && typeof data.evInfo === 'object' && JSON.stringify(data.evInfo) !== JSON.stringify(evInfo)) {
+        evInfo = data.evInfo;
+        changed = true;
+      }
+      if (data.ids && typeof data.ids === 'object' && JSON.stringify(data.ids) !== JSON.stringify(ids)) {
+        ids = data.ids;
+        changed = true;
+      }
+      if (data.activeId !== undefined && data.activeId !== activeId) {
+        activeId = data.activeId;
+        changed = true;
+      }
+      return changed;
+    }
+
+    if (room === 'raffle:live') {
+      if ((Number(data.resetAt) || 0) < resetAt) return false;
+      var d = data.live || data;
+      if (d && typeof d === 'object') {
+        var inTs = Number(d.ts) || 0;
+        var curTs = (live && live.ts) ? Number(live.ts) : 0;
+        if (!live || (inTs > curTs && !spinning)) {
+          live = d;
+          renderLive();
+        }
+      }
+      return false;
+    }
+
+    if (room === 'raffle:allowed') {
+      if ((Number(data.resetAt) || 0) < resetAt) return false;
+      var inARst = Number(data.allowedResetAt) || 0;
+      if (inARst < allowedResetAt) return false;
+      if (inARst > allowedResetAt) allowedResetAt = inARst;
+      if (Array.isArray(data.allowed) && JSON.stringify(data.allowed) !== JSON.stringify(baseAllowed)) {
+        baseAllowed = data.allowed;
+        changed = true;
+      }
+      return changed;
+    }
+
+    if (room.indexOf('raffle:emp:') === 0) {
+      var empEpoch = Math.max(resetAt, empResetAt);
+      if ((Number(data.resetAt) || 0) < empEpoch) return false;
+      var ek = norm(data.id);
+      if (!ek) return false;
+      if (data.deleted) {
+        var delAt = Number(data.deletedAt) || 0;
+        empDeleted[ek] = Math.max(empDeleted[ek] || 0, delAt);
+        var prevLen = employees.length;
+        employees = employees.filter(function(e) { return !e || norm(e.id) !== ek; });
+        return employees.length !== prevLen;
+      }
+      if (empDeleted[ek] && (Number(data.at) || 0) <= empDeleted[ek]) return false;
+      var cleanEmp = { name: data.name, id: data.id, dept: data.dept, unit: data.unit || '', at: data.at || Date.now() };
+      var eIdx = -1;
+      for (var i = 0; i < employees.length; i++) {
+        if (employees[i] && norm(employees[i].id) === ek) { eIdx = i; break; }
+      }
+      if (eIdx === -1) {
+        employees.push(cleanEmp);
+        return true;
+      }
+      if (JSON.stringify(employees[eIdx]) !== JSON.stringify(cleanEmp)) {
+        employees[eIdx] = cleanEmp;
+        return true;
+      }
+      return false;
+    }
+
+    if (room.indexOf('raffle:win:') === 0) {
+      var winEpoch = Math.max(resetAt, winResetAt);
+      if ((Number(data.resetAt) || 0) < winEpoch) return false;
+      var wk = norm(data.id);
+      if (!wk) return false;
+      if (data.deleted) {
+        var wDelAt = Number(data.deletedAt) || 0;
+        winDeleted[wk] = Math.max(winDeleted[wk] || 0, wDelAt);
+        var prevWLen = winners.length;
+        winners = winners.filter(function(w) { return !w || norm(w.id) !== wk; });
+        return winners.length !== prevWLen;
+      }
+      if (winDeleted[wk] && (Number(data.wonAt || data.at) || 0) <= winDeleted[wk]) return false;
+      if (data.sig) sigCache[wk] = data.sig;
+      var cleanWin = stripSig(data);
+      delete cleanWin.resetAt;
+      var wIdx = -1;
+      for (var j = 0; j < winners.length; j++) {
+        if (winners[j] && norm(winners[j].id) === wk) { wIdx = j; break; }
+      }
+      if (wIdx === -1) {
+        winners.push(cleanWin);
+        winners.sort(function(a, b) { return Number(a.wonAt || a.at || 0) - Number(b.wonAt || b.at || 0); });
+        return true;
+      }
+      if (JSON.stringify(winners[wIdx]) !== JSON.stringify(cleanWin)) {
+        winners[wIdx] = cleanWin;
+        winners.sort(function(a, b) { return Number(a.wonAt || a.at || 0) - Number(b.wonAt || b.at || 0); });
+        return true;
+      }
+      return false;
+    }
+
+    if (room.indexOf('raffle:sig:') === 0) {
+      if ((Number(data.resetAt) || 0) < Math.max(resetAt, winResetAt)) return false;
+      if (data.id) {
+        var sk = norm(data.id);
+        if (data.sig) sigCache[sk] = data.sig;
+        else delete sigCache[sk];
+        if (current === 'draw') renderWinners();
+      }
+      return false;
+    }
+
+    if (room.indexOf('raffle:pend:') === 0) {
+      if ((Number(data.resetAt) || 0) < resetAt) return false;
+      var pk = norm(data.id);
+      if (!pk) return false;
+      var curRec = pendingRecords[pk];
+      if (!curRec || (Number(data.updatedAt) || 0) >= (Number(curRec.updatedAt) || 0)) {
+        if (!curRec || JSON.stringify(curRec) !== JSON.stringify(data)) {
+          pendingRecords[pk] = data;
+          return true;
+        }
+      }
+      return false;
+    }
+
+    if (room.indexOf('raffle:log:') === 0) {
+      if ((Number(data.resetAt) || 0) < Math.max(resetAt, winResetAt)) return false;
+      var lk = (Number(data.t) || 0) + '|' + norm(data.id) + '|' + (data.n || '');
+      var exists = log.some(function(l) {
+        return l && ((Number(l.t) || 0) + '|' + norm(l.id) + '|' + (l.n || '')) === lk;
+      });
+      if (!exists) {
+        var cleanLog = { t: data.t, by: data.by, round: data.round, n: data.n, name: data.name, id: data.id };
+        log.push(cleanLog);
+        log.sort(function(a, b) { return Number(a.t || 0) - Number(b.t || 0); });
+        return true;
+      }
+      return false;
+    }
+
+    return false;
+  }
+
+  function applyShardedBatch(rows) {
+    if (!Array.isArray(rows) || !rows.length) return false;
+    var ordered = rows.slice().sort(function(a, b) {
+      var pa = a.room === 'raffle:meta' ? 0 : (a.room === 'raffle:allowed' ? 1 : 2);
+      var pb = b.room === 'raffle:meta' ? 0 : (b.room === 'raffle:allowed' ? 1 : 2);
+      return pa - pb;
+    });
+    var anyChanged = false;
+    ordered.forEach(function(row) {
+      if (row.updated_at && (!lastSyncIso || row.updated_at > lastSyncIso)) {
+        lastSyncIso = row.updated_at;
+      }
+      if (applyShardedRow(row.room, row.data)) {
+        anyChanged = true;
+      }
+    });
+    if (anyChanged) {
+      rebuildPendingAndAllowed();
+      saveLocalOnly();
+      render();
+    }
+    return anyChanged;
+  }
+
+  function migrateLegacyRaffleIfEmpty() {
+    if (!supabaseClient) return Promise.resolve();
+    return supabaseClient
+      .from('party_sync')
+      .select('data, updated_at')
+      .eq('room', 'raffle')
+      .limit(1)
+      .then(function(res) {
+        if (res.error || !res.data || !res.data.length || !res.data[0].data) return;
+        var d = res.data[0].data;
+        var inRst = Number(d.resetAt) || 0;
+        if (inRst < resetAt) return;
+        resetAt = Math.max(resetAt, inRst);
+        if (Array.isArray(d.allowed)) baseAllowed = d.allowed;
+        if (Array.isArray(d.rounds)) rounds = d.rounds;
+        if (Array.isArray(d.log)) log = d.log;
+        if (d.ids && typeof d.ids === 'object') ids = d.ids;
+        if (d.evInfo && typeof d.evInfo === 'object') evInfo = d.evInfo;
+        if (d.activeId !== undefined) activeId = d.activeId;
+        if (d.live && typeof d.live === 'object') live = d.live;
+        var empMap = {};
+        if (Array.isArray(d.employees)) {
+          d.employees.forEach(function(e) { if (e && e.id) empMap[norm(e.id)] = e; });
+        }
+        var winList = [];
+        if (Array.isArray(d.winners)) {
+          d.winners.forEach(function(w) {
+            if (!w || !w.id) return;
+            var wk = norm(w.id);
+            if (w.sig) sigCache[wk] = w.sig;
+            winList.push(stripSig(w));
+            if (!empMap[wk]) {
+              empMap[wk] = { name: w.name, id: w.id, dept: w.dept || '', unit: w.unit || '', at: w.at || w.wonAt || Date.now() };
+            }
+          });
+        }
+        employees = Object.keys(empMap).map(function(k) { return empMap[k]; });
+        winners = winList;
+        if (Array.isArray(d.pending)) {
+          d.pending.forEach(function(p) {
+            if (p && p.id) pendingRecords[norm(p.id)] = { name: p.name, id: p.id, dept: p.dept, unit: p.unit || '', status: 'pending', resetAt: resetAt, updatedAt: Date.now() };
+          });
+        }
+        rebuildPendingAndAllowed();
+        saveLocalOnly();
+        render();
+        renderLive();
+
+        // Persist sharded rows so subsequent devices read sharded data immediately
+        var sharded = [
+          { room: 'raffle:meta', data: { evInfo: evInfo, rounds: rounds, activeId: activeId, ids: ids, resetAt: resetAt, empResetAt: empResetAt, winResetAt: winResetAt, allowedResetAt: allowedResetAt, updated: Date.now() } },
+          { room: 'raffle:allowed', data: { allowed: baseAllowed, resetAt: resetAt, allowedResetAt: allowedResetAt, updated: Date.now() } }
+        ];
+        if (live) sharded.push({ room: 'raffle:live', data: { live: live, resetAt: resetAt, updated: Date.now() } });
+        employees.forEach(function(e) { sharded.push({ room: 'raffle:emp:' + idKey(e.id), data: Object.assign({}, e, { resetAt: resetAt }) }); });
+        winners.forEach(function(w) {
+          var wk = norm(w.id);
+          sharded.push({ room: 'raffle:win:' + idKey(w.id), data: Object.assign({}, stripSig(w), { resetAt: resetAt }) });
+          if (sigCache[wk]) sharded.push({ room: 'raffle:sig:' + idKey(w.id), data: { id: w.id, sig: sigCache[wk], resetAt: resetAt } });
+        });
+        Object.keys(pendingRecords).forEach(function(k) {
+          var p = pendingRecords[k];
+          if (p && p.id) sharded.push({ room: 'raffle:pend:' + idKey(p.id), data: p });
+        });
+        log.forEach(function(l) {
+          if (l && l.id) sharded.push({ room: 'raffle:log:' + (Number(l.t) || Date.now()) + '_' + idKey(l.id), data: Object.assign({}, l, { resetAt: resetAt }) });
+        });
+        var chain = Promise.resolve();
+        for (var idx = 0; idx < sharded.length; idx += 100) {
+          (function(slice) {
+            chain = chain.then(function() { return supaUpsertRows(slice); });
+          })(sharded.slice(idx, idx + 100));
+        }
+        return chain;
+      })
+      .catch(function(){});
+  }
+
+  function pullShardedFull() {
+    if (!supabaseClient) {
+      if ($('syncst')) $('syncst').textContent = 'Local Mode';
+      return Promise.resolve();
+    }
+    var allRows = [];
+    var pageSize = 1000;
+    function fetchPage(offset) {
+      return supabaseClient
+        .from('party_sync')
+        .select('room, data, updated_at')
+        .like('room', 'raffle:%')
+        .not('room', 'like', 'raffle:sig:%')
+        .order('room', { ascending: true })
+        .range(offset, offset + pageSize - 1)
+        .then(function(res) {
+          if (res.error) throw res.error;
+          var batch = res.data || [];
+          allRows = allRows.concat(batch);
+          if (batch.length === pageSize) {
+            return fetchPage(offset + pageSize);
+          }
+          return allRows;
+        });
+    }
+    return fetchPage(0)
+      .then(function(rows) {
+        if (!rows.length) {
+          return migrateLegacyRaffleIfEmpty().then(function() {
+            fullSyncDone = true;
+            if (!lastSyncIso) lastSyncIso = new Date().toISOString();
+            if ($('syncst')) $('syncst').textContent = 'Cloud Live';
+          });
+        }
+        applyShardedBatch(rows);
+        fullSyncDone = true;
+        if (!lastSyncIso) lastSyncIso = new Date().toISOString();
+        if ($('syncst')) $('syncst').textContent = 'Cloud Live';
+      })
+      .catch(function(err) {
+        console.warn('[MHC] Sharded full pull notice:', err);
+        if ($('syncst')) $('syncst').textContent = 'Local Mode';
+      });
+  }
+
+  function pullShardedDelta() {
+    if (!supabaseClient || isDeltaPulling) return;
+    if (!fullSyncDone) {
+      if (!isPulling) {
+        isPulling = true;
+        pullShardedFull().finally(function() { isPulling = false; });
+      }
       return;
     }
+    isDeltaPulling = true;
+    var sinceMs = (lastSyncIso ? Date.parse(lastSyncIso) : Date.now()) - 2000;
+    var sinceIso = new Date(Math.max(0, sinceMs)).toISOString();
+    supabaseClient
+      .from('party_sync')
+      .select('room, data, updated_at')
+      .like('room', 'raffle:%')
+      .not('room', 'like', 'raffle:sig:%')
+      .gt('updated_at', sinceIso)
+      .order('updated_at', { ascending: true })
+      .limit(1000)
+      .then(function(res) {
+        if (!res.error) {
+          if (Array.isArray(res.data) && res.data.length) {
+            applyShardedBatch(res.data);
+          }
+          if ($('syncst')) $('syncst').textContent = 'Cloud Live';
+        }
+      })
+      .catch(function(){})
+      .finally(function() { isDeltaPulling = false; });
+  }
+
+  function pullLiveFast() {
+    if (!supabaseClient || isLivePulling) return;
+    isLivePulling = true;
+    supabaseClient
+      .from('party_sync')
+      .select('room, data, updated_at')
+      .eq('room', 'raffle:live')
+      .limit(1)
+      .then(function(res) {
+        if (!res.error && res.data && res.data.length && res.data[0].data) {
+          applyShardedRow('raffle:live', res.data[0].data);
+        }
+      })
+      .catch(function(){})
+      .finally(function() { isLivePulling = false; });
+  }
+
+  // Legacy /api/data + /api/sync fallback ONLY when hosted on localhost or onrender.com
+  function applyRaffleData(d) {
+    if (!d) return;
+    var inResetAt = Number(d.resetAt) || 0;
+    if (inResetAt < resetAt) return;
     if (inResetAt > resetAt) {
       resetAt = inResetAt;
       employees = Array.isArray(d.employees) ? d.employees : [];
-      winners = Array.isArray(d.winners) ? d.winners : [];
-      allowed = Array.isArray(d.allowed) ? d.allowed : [];
-      pending = Array.isArray(d.pending) ? d.pending : [];
+      winners = Array.isArray(d.winners) ? d.winners.map(stripSig) : [];
+      baseAllowed = Array.isArray(d.allowed) ? d.allowed : [];
       rounds = Array.isArray(d.rounds) ? d.rounds : [];
       log = Array.isArray(d.log) ? d.log : [];
       evInfo = (d.evInfo && typeof d.evInfo === 'object') ? d.evInfo : {};
       if (d.ids && typeof d.ids === 'object') ids = d.ids;
       activeId = d.activeId || null;
       live = (d.live && typeof d.live === 'object') ? d.live : { phase: 'idle', name: 'Ready to Spin', meta: 'Click the wheel or press the button to spin.', ts: inResetAt };
-      try {
-        localStorage.setItem(KEY_E, JSON.stringify(employees));
-        localStorage.setItem(KEY_W, JSON.stringify(winners));
-        localStorage.setItem(KEY_A, JSON.stringify(allowed));
-        localStorage.setItem(KEY_P, JSON.stringify(pending));
-        localStorage.setItem(KEY_I, JSON.stringify(ids));
-        localStorage.setItem(KEY_R, JSON.stringify(rounds));
-        localStorage.setItem(KEY_L, JSON.stringify(log));
-        localStorage.setItem(KEY_V, JSON.stringify(evInfo));
-        localStorage.setItem(KEY_RST, String(resetAt));
-      } catch(e){}
+      pendingRecords = {};
+      if (Array.isArray(d.pending)) {
+        d.pending.forEach(function(p) {
+          if (p && p.id) pendingRecords[norm(p.id)] = { name: p.name, id: p.id, dept: p.dept, unit: p.unit || '', status: 'pending', resetAt: resetAt, updatedAt: Date.now() };
+        });
+      }
+      rebuildPendingAndAllowed();
+      saveLocalOnly();
       sigClose();
       if (typeof resetStageVisuals === 'function') resetStageVisuals();
       render();
       renderLive();
-      if (current === 'setup') renderSetup();
       return;
     }
 
     var updated = false;
-
-    // 1. Smart merge winners first
     if (Array.isArray(d.winners)) {
-      var winMap = {};
-      var mergedWin = [];
-      var allW = winners.concat(d.winners);
-      allW.forEach(function(w){
+      var winMap = {}, mergedWin = [];
+      winners.concat(d.winners).forEach(function(w) {
         if (w && w.id) {
           var k = norm(w.id);
-          if (!winMap[k]) {
-            winMap[k] = w;
-            mergedWin.push(w);
-          } else {
-            Object.assign(winMap[k], w);
-          }
+          if (w.sig) sigCache[k] = w.sig;
+          var cw = stripSig(w);
+          if (!winMap[k]) { winMap[k] = cw; mergedWin.push(cw); }
+          else Object.assign(winMap[k], cw);
         }
       });
-      mergedWin.sort(function(a, b){
-        return Number(a.wonAt || a.at || 0) - Number(b.wonAt || b.at || 0);
-      });
-      if (JSON.stringify(mergedWin) !== JSON.stringify(winners)) {
-        winners = mergedWin;
-        updated = true;
-      }
+      mergedWin.sort(function(a, b) { return Number(a.wonAt || a.at || 0) - Number(b.wonAt || b.at || 0); });
+      if (JSON.stringify(mergedWin) !== JSON.stringify(winners)) { winners = mergedWin; updated = true; }
     }
-
-    // 2. Smart merge employees and immediately remove any winners from active list
     if (Array.isArray(d.employees)) {
-      var wonIds = {};
-      winners.forEach(function(w){ if (w && w.id) wonIds[norm(w.id)] = 1; });
-      if (Array.isArray(d.winners)) {
-        d.winners.forEach(function(w){ if (w && w.id) wonIds[norm(w.id)] = 1; });
-      }
-
       var empMap = {};
-      employees.forEach(function(e){ if (e && e.id && !wonIds[norm(e.id)]) empMap[norm(e.id)] = e; });
-      d.employees.forEach(function(e){ if (e && e.id && !wonIds[norm(e.id)]) empMap[norm(e.id)] = e; });
-      var mergedEmp = Object.keys(empMap).map(function(k){ return empMap[k]; });
-      if (JSON.stringify(mergedEmp) !== JSON.stringify(employees)) {
-        employees = mergedEmp;
-        updated = true;
-      }
+      employees.forEach(function(e) { if (e && e.id && !empDeleted[norm(e.id)]) empMap[norm(e.id)] = e; });
+      d.employees.forEach(function(e) { if (e && e.id && !empDeleted[norm(e.id)]) empMap[norm(e.id)] = e; });
+      var mergedEmp = Object.keys(empMap).map(function(k) { return empMap[k]; });
+      if (JSON.stringify(mergedEmp) !== JSON.stringify(employees)) { employees = mergedEmp; updated = true; }
     }
-
-    // Smart merge allowed list
-    if (Array.isArray(d.allowed)) {
-      var allowMap = {};
-      allowed.forEach(function(a){ if (a && a.id) allowMap[norm(a.id)] = a; });
-      d.allowed.forEach(function(a){ if (a && a.id) allowMap[norm(a.id)] = a; });
-      var mergedAllow = Object.keys(allowMap).map(function(k){ return allowMap[k]; });
-      if (JSON.stringify(mergedAllow) !== JSON.stringify(allowed)) {
-        allowed = mergedAllow;
-        updated = true;
-      }
+    if (Array.isArray(d.allowed) && JSON.stringify(d.allowed) !== JSON.stringify(baseAllowed)) {
+      baseAllowed = d.allowed; updated = true;
     }
-
-    // Smart merge pending manual registrations - filter out already approved/registered employees
-    if (Array.isArray(d.pending)) {
-      var activePending = d.pending.filter(function(p){
-        if(!p || !p.id) return false;
-        var pId = norm(p.id);
-        var inAllowed = allowed.some(function(a){ return a && norm(a.id) === pId; });
-        var inEmployees = employees.some(function(e){ return e && norm(e.id) === pId; });
-        return !inAllowed && !inEmployees;
-      });
-
-      var filteredLocalPending = pending.filter(function(p){
-        if(!p || !p.id) return false;
-        var pId = norm(p.id);
-        var inAllowed = allowed.some(function(a){ return a && norm(a.id) === pId; });
-        var inEmployees = employees.some(function(e){ return e && norm(e.id) === pId; });
-        return !inAllowed && !inEmployees;
-      });
-
-      var pendMap = {};
-      filteredLocalPending.forEach(function(p){ if (p && p.id) pendMap[norm(p.id)] = p; });
-      activePending.forEach(function(p){ if (p && p.id) pendMap[norm(p.id)] = p; });
-      var mergedPend = Object.keys(pendMap).map(function(k){ return pendMap[k]; });
-      if (JSON.stringify(mergedPend) !== JSON.stringify(pending)) {
-        pending = mergedPend;
-        updated = true;
-      }
-    }
-
     if (Array.isArray(d.rounds) && JSON.stringify(d.rounds) !== JSON.stringify(rounds)) { rounds = d.rounds; updated = true; }
     if (Array.isArray(d.log) && JSON.stringify(d.log) !== JSON.stringify(log)) { log = d.log; updated = true; }
     if (d.ids && typeof d.ids === 'object' && JSON.stringify(d.ids) !== JSON.stringify(ids)) { ids = d.ids; updated = true; }
-    if (d.evInfo && typeof d.evInfo === 'object') { evInfo = d.evInfo; updated = true; }
-    if (d.activeId && d.activeId !== activeId) {
-      activeId = d.activeId;
-      updated = true;
-    }
+    if (d.evInfo && typeof d.evInfo === 'object' && JSON.stringify(d.evInfo) !== JSON.stringify(evInfo)) { evInfo = d.evInfo; updated = true; }
+    if (d.activeId && d.activeId !== activeId) { activeId = d.activeId; updated = true; }
     if (d.live && typeof d.live === 'object') {
       var inTs = Number(d.live.ts) || 0;
       var curTs = (live && live.ts) ? Number(live.ts) : 0;
-      // Do not accept older/stale live state and do not interrupt local spinning
       if (!live || (inTs > curTs && !spinning)) {
         live = d.live;
         renderLive();
       }
     }
-
     if (updated) {
-      try {
-        localStorage.setItem(KEY_E, JSON.stringify(employees));
-        localStorage.setItem(KEY_W, JSON.stringify(winners));
-        localStorage.setItem(KEY_A, JSON.stringify(allowed));
-        localStorage.setItem(KEY_P, JSON.stringify(pending));
-        localStorage.setItem(KEY_I, JSON.stringify(ids));
-        localStorage.setItem(KEY_R, JSON.stringify(rounds));
-        localStorage.setItem(KEY_L, JSON.stringify(log));
-        localStorage.setItem(KEY_V, JSON.stringify(evInfo));
-        localStorage.setItem(KEY_RST, String(resetAt));
-      } catch(e){}
-
-      if (shouldPush) {
-        pushServerData();
-      }
+      rebuildPendingAndAllowed();
+      saveLocalOnly();
       render();
     }
   }
 
-  // Cloud Sync via Server API & Supabase
   function pushServerData(forceReplace) {
+    if (API_BASE === null) return;
     var payload = {
       employees: employees,
-      winners: winners,
-      allowed: allowed,
+      winners: winners.map(function(w) {
+        var c = Object.assign({}, w);
+        var s = sigCache[norm(w.id)];
+        if (s) c.sig = s;
+        return c;
+      }),
+      allowed: baseAllowed,
       pending: pending,
       ids: ids,
       rounds: rounds,
@@ -1455,11 +2166,14 @@ body.pres nav,body.pres .count>div{display:none}
       live: live,
       activeId: activeId,
       resetAt: resetAt,
+      empResetAt: empResetAt,
+      winResetAt: winResetAt,
+      allowedResetAt: allowedResetAt,
+      empDeleted: empDeleted,
+      winDeleted: winDeleted,
       forceReplace: !!forceReplace,
       updated: Date.now()
     };
-
-    // 1. Primary Central Cloud Server (Render)
     try {
       fetch(API_BASE + '/api/sync', {
         method: 'POST',
@@ -1467,129 +2181,70 @@ body.pres nav,body.pres .count>div{display:none}
         body: JSON.stringify(payload)
       }).then(function(res){
         if (res.ok) {
-          $('syncst').textContent = 'Cloud Live';
+          if ($('syncst')) $('syncst').textContent = 'Cloud Live';
           return res.json();
         }
       }).then(function(result){
-        if (result && result.data) {
-          applyRaffleData(result.data, false);
-        }
-      }).catch(function(err){
-        console.warn('[MHC] Render sync notice:', err);
-      });
+        if (result && result.data) applyRaffleData(result.data);
+      }).catch(function(){});
     } catch(e){}
-
-    // 2. Secondary Cloud Database (Supabase)
-    if (supabaseClient) {
-      var supaPayload = {
-        employees: employees,
-        winners: winners,
-        allowed: allowed,
-        pending: pending,
-        ids: ids,
-        rounds: rounds,
-        log: log,
-        evInfo: evInfo,
-        live: live,
-        activeId: activeId,
-        resetAt: resetAt,
-        updated: payload.updated
-      };
-      try {
-        supabaseClient.from('party_sync').upsert({
-          room: 'raffle',
-          data: supaPayload,
-          updated_at: new Date().toISOString()
-        }, { onConflict: 'room' }).then(function(res){
-          if (!res.error) $('syncst').textContent = 'Cloud Live';
-        }).catch(function(err){
-          console.warn('[MHC] Supabase sync notice:', err);
-        });
-      } catch(e) {}
-    }
-  }
-
-  var isPulling = false;
-  function pullFromSupabase() {
-    if (!supabaseClient) {
-      $('syncst').textContent = 'Local Mode';
-      return;
-    }
-    try {
-      supabaseClient
-        .from('party_sync')
-        .select('data')
-        .eq('room', 'raffle')
-        .single()
-        .then(function(res){
-          if (!res.error && res.data && res.data.data) {
-            applyRaffleData(res.data.data, false);
-            $('syncst').textContent = 'Cloud Live';
-          } else {
-            $('syncst').textContent = 'Local Mode';
-          }
-        }).catch(function(){
-          $('syncst').textContent = 'Local Mode';
-        });
-    } catch(e){
-      $('syncst').textContent = 'Local Mode';
-    }
   }
 
   function pullServerData() {
     if (isPulling) return;
+    if (API_BASE === null) {
+      isPulling = true;
+      pullShardedFull().finally(function() { isPulling = false; });
+      return;
+    }
     isPulling = true;
-
-    // Primary: Central Render Cloud Server (Single source of truth)
     fetch(API_BASE + '/api/data', { cache: 'no-store' })
       .then(function(r){ return r.ok ? r.json() : null; })
       .then(function(d){
         if (d) {
           var srvResetAt = Number(d.resetAt) || 0;
-          if (srvResetAt > resetAt) {
-            applyRaffleData(d, false);
-          } else if (srvResetAt === 0 && resetAt === 0 && Array.isArray(d.employees) && d.employees.length === 0 && Array.isArray(d.allowed) && d.allowed.length === 0 && (employees.length > 0 || winners.length > 0 || allowed.length > 0 || rounds.length > 0)) {
-            // Auto-heal: If server is fresh/empty after a deploy or restart, but client has local data, push local data to restore server!
-            pushServerData();
-          } else if (resetAt > srvResetAt) {
-            pushServerData(true);
-          } else {
-            applyRaffleData(d, false);
-          }
-          $('syncst').textContent = 'Cloud Live';
-          return;
+          if (srvResetAt > resetAt) applyRaffleData(d);
+          else if (resetAt > srvResetAt) pushServerData(true);
+          else applyRaffleData(d);
+          if ($('syncst')) $('syncst').textContent = 'Cloud Live';
         }
-        pullFromSupabase();
       })
-      .catch(function(){
-        pullFromSupabase();
-      })
-      .finally(function(){
-        isPulling = false;
-      });
+      .catch(function(){ pullShardedFull(); })
+      .finally(function(){ isPulling = false; });
   }
 
-  // Realtime Supabase Subscription
+  // Realtime Supabase Subscription (filters sharded raffle:* rooms)
   if (supabaseClient) {
     try {
       supabaseClient
-        .channel('realtime_raffle')
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'party_sync', filter: 'room=eq.raffle' }, function(payload) {
-          if (payload.new && payload.new.data) {
-            applyRaffleData(payload.new.data, false);
-            $('syncst').textContent = 'Cloud Live';
+        .channel('realtime_raffle_sharded')
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'party_sync' }, function(payload) {
+          var row = payload.new;
+          if (!row || !row.room || row.room.indexOf('raffle:') !== 0) return;
+          if (row.updated_at && (!lastSyncIso || row.updated_at > lastSyncIso)) {
+            lastSyncIso = row.updated_at;
           }
+          if (applyShardedRow(row.room, row.data)) {
+            rebuildPendingAndAllowed();
+            saveLocalOnly();
+            render();
+          }
+          if ($('syncst')) $('syncst').textContent = 'Cloud Live';
         })
         .subscribe();
     } catch(e) {}
   }
 
-  setInterval(pullServerData, 4000);
+  setInterval(function() {
+    if (API_BASE === null) pullShardedDelta();
+    else pullServerData();
+  }, 10000);
   setInterval(function() {
     if (current === 'wall' || current === 'pick') {
-      pullServerData();
+      if (API_BASE === null) pullLiveFast();
+      else pullServerData();
     }
-  }, 1000);
+  }, 1500);
   pullServerData();
 
   function connect(){
@@ -1612,10 +2267,11 @@ body.pres nav,body.pres .count>div{display:none}
     }).catch(function(){});
   }
   function liveSet(o){
-    o.ts=Date.now();
+    if(!o.ts)o.ts=Date.now();
     live=o;
     renderLive();
-    pushServerData();
+    syncLive();
+    if(API_BASE!==null)pushServerData();
     if(dbh){var j=JSON.stringify(o);seen.live=j;dbh.doc('sync/live').set({v:j,t:o.ts}).catch(function(){})}
   }
   // --- Interactive Raffle Wheel Engine (Wheel of Names / Fortune Wheel Style) ---
@@ -1667,12 +2323,23 @@ body.pres nav,body.pres .count>div{display:none}
 
     Wheel.prototype.setPool = function(pool, force) {
       if (this.isSpinning) return;
+      var nextPool = pool ? pool.slice() : [];
+      var keyParts = [nextPool.length];
+      for (var i = 0; i < nextPool.length; i++) {
+        var it = nextPool[i];
+        keyParts.push(it && it.id ? it.id : (it && it.name ? it.name : ''));
+      }
+      var poolKey = keyParts.join('|');
       // If a winner is currently frozen on screen, preserve it! Queue the pool as pendingPool
       if ((this.winningIndex >= 0 || this.winningItem) && !force) {
-        this.pendingPool = pool ? pool.slice() : [];
+        this.pendingPool = nextPool;
         return;
       }
-      this.pool = pool ? pool.slice() : [];
+      if (!force && poolKey === this.lastPoolKey && !this.needsRedrawCache) {
+        return;
+      }
+      this.lastPoolKey = poolKey;
+      this.pool = nextPool;
       this.pendingPool = null;
       this.needsRedrawCache = true;
       this.draw();
@@ -1734,9 +2401,11 @@ body.pres nav,body.pres .count>div{display:none}
         ctx.fillStyle = color;
         ctx.fill();
 
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.45)';
-        ctx.lineWidth = Math.max(1, 1.4 * dpr);
-        ctx.stroke();
+        if (N <= 150) {
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.45)';
+          ctx.lineWidth = Math.max(1, 1.4 * dpr);
+          ctx.stroke();
+        }
 
         var e = pool[i];
         var name = (e && e.name) ? e.name : (e || '');
@@ -2266,8 +2935,9 @@ body.pres nav,body.pres .count>div{display:none}
       stopRoll();
       var won = d.phase === 'won' && d.name;
       if (won) {
-        if (d.name && d.name !== lastWonCelebrated) {
-          lastWonCelebrated = d.name;
+        var wonKey = (d.targetId || d.name) + '|' + (d.ts || '');
+        if (d.name && wonKey !== lastWonCelebrated) {
+          lastWonCelebrated = wonKey;
           stopRoll();
           if (shuf) { clearInterval(shuf); shuf = null; }
 
@@ -2430,13 +3100,17 @@ body.pres nav,body.pres .count>div{display:none}
       }
       var clearAllowedToo=$('rstAllowed')&&$('rstAllowed').checked;
       var clearEventToo=$('rstEvent')&&$('rstEvent').checked;
-      employees=[];winners=[];rounds=[];log=[];pending=[];activeId=null;
-      if(clearAllowedToo)allowed=[];
+      var nowEpoch=Date.now();
+      employees=[];winners=[];rounds=[];log=[];pending=[];pendingRecords={};empDeleted={};winDeleted={};sigCache={};activeId=null;
+      resetAt=nowEpoch;empResetAt=nowEpoch;winResetAt=nowEpoch;
+      if(clearAllowedToo){baseAllowed=[];allowedResetAt=nowEpoch;}
       if(clearEventToo)evInfo={};
-      resetAt=Date.now();
+      regPage=1;allowPage=1;
+      rebuildPendingAndAllowed();
       live={phase:'idle',name:'Ready to Spin',meta:'Click the wheel or press the button to spin.',ts:resetAt};
       sigClose();
       if($('search'))$('search').value='';
+      if($('asearch'))$('asearch').value='';
       if($('eid'))$('eid').value='';
       if($('dept'))$('dept').value='';
       if($('prev'))$('prev').textContent='';
@@ -2445,7 +3119,17 @@ body.pres nav,body.pres .count>div{display:none}
       if($('rstEvent'))$('rstEvent').checked=false;
       closeFullResetConfirm();
       resetStageVisuals();
-      save(true);
+      saveLocalOnly();
+      syncMeta();
+      syncLive();
+      if(clearAllowedToo)syncAllowed();
+      bestEffortDeletePrefix('raffle:emp:');
+      bestEffortDeletePrefix('raffle:win:');
+      bestEffortDeletePrefix('raffle:sig:');
+      bestEffortDeletePrefix('raffle:pend:');
+      bestEffortDeletePrefix('raffle:log:');
+      supaUpsertRows([{room:'raffle',data:{employees:[],winners:[],allowed:baseAllowed,pending:[],rounds:[],log:[],evInfo:evInfo,live:live,activeId:null,resetAt:resetAt,updated:resetAt}}]);
+      if(API_BASE!==null)pushServerData(true);
       render();
       renderLive();
       renderSetup();
@@ -2464,7 +3148,11 @@ body.pres nav,body.pres .count>div{display:none}
   };
   $('esave').onclick=function(){
     evInfo={name:$('ename').value.trim(),type:$('etype').value.trim(),date:$('edate').value};
-    save();render();$('emsg').textContent='Event details saved.';$('emsg').className='msg ok';
+    saveLocalOnly();
+    syncMeta();
+    if(API_BASE!==null)pushServerData(false);
+    render();
+    $('emsg').textContent='Event details saved.';$('emsg').className='msg ok';
   };
   $('pgo').onclick=function(){
     var n=$('pickName').value.trim(), m=$('pmsg');
@@ -2543,10 +3231,16 @@ body.pres nav,body.pres .count>div{display:none}
     var name=$('mname').value.trim().replace(/\s+/g,' '), id=$('mid').value.trim(), ag=$('magency').value.trim(), unit=$('mdept').value.trim();
     function mm(t,c){var m=$('mmsg');m.textContent=t;m.className='msg '+(c||'')}
     if(!name||!id||!ag){mm('Enter the name, employee number and agency.','err');return}
-    if(allowed.some(function(a){return norm(a.id)===norm(id)})){mm('Employee number '+id+' is already on the employee list. No manual entry is needed; the employee can confirm with their number and agency.','err');return}
-    if(pending.some(function(p){return norm(p.id)===norm(id)})){mm('Employee number '+id+' is already waiting for approval.','err');return}
-    pending.push({name:name,id:id,dept:ag,unit:unit});
-    save();render();
+    var nk=norm(id);
+    if(allowed.some(function(a){return norm(a.id)===nk})){mm('Employee number '+id+' is already on the employee list. No manual entry is needed; the employee can confirm with their number and agency.','err');return}
+    if(pending.some(function(p){return norm(p.id)===nk})){mm('Employee number '+id+' is already waiting for approval.','err');return}
+    var rec={name:name,id:id,dept:ag,unit:unit,status:'pending',resetAt:resetAt,updatedAt:Date.now()};
+    pendingRecords[nk]=rec;
+    rebuildPendingAndAllowed();
+    saveLocalOnly();
+    syncPending(rec);
+    if(API_BASE!==null)pushServerData(false);
+    render();
     $('mname').value=$('mid').value=$('magency').value=$('mdept').value='';
     mm(name+' was submitted. Accounting must approve it before the employee can register.','ok');$('mname').focus();
   };
@@ -2595,9 +3289,12 @@ body.pres nav,body.pres .count>div{display:none}
     });
   }
   function wli(w){
-    var i=winners.indexOf(w), ok=/^data:image\/png;base64,[A-Za-z0-9+\/=]+$/.test(w.sig||'');
+    var i=winners.indexOf(w);
+    var sigUrl=sigCache[norm(w.id)]||w.sig||'';
+    var ok=/^data:image\/(png|jpeg);base64,[A-Za-z0-9+\/=]+$/.test(sigUrl);
+    var sigBadge=ok?'<img class="sig" src="'+sigUrl+'" alt="Signature of '+esc(w.name)+'">':(w.hasSig?'<span class="tag">Signature saved</span>':'');
     return '<li><span>'+(w.n?'#'+w.n+' ':'')+'<b>'+esc(w.name)+'</b></span><span>'+esc(w.id)+(w.dept?' · '+esc(w.dept):'')+(w.unit?' · '+esc(w.unit):'')+'</span><span class="cl">'+
-      (w.claimed?'<span class="tag on">Claimed '+esc(new Date(w.claimed).toLocaleString())+'</span>'+(ok?'<img class="sig" src="'+w.sig+'" alt="Signature of '+esc(w.name)+'">':'')+'<button class="btn alt small" data-unc="'+i+'">Undo</button>'
+      (w.claimed?'<span class="tag on">Claimed '+esc(new Date(w.claimed).toLocaleString())+'</span>'+sigBadge+'<button class="btn alt small" data-unc="'+i+'">Undo</button>'
         :'<span class="tag">Unclaimed</span><button class="btn small" data-claim="'+i+'">Mark claimed</button>')+'</span></li>';
   }
   function renderWinners(){
@@ -2641,13 +3338,27 @@ body.pres nav,body.pres .count>div{display:none}
     if(!a||drawnOf(a)>=a.total){activeId=r.id;resetStage()}
     Array.prototype.forEach.call($('agChecks').querySelectorAll('input'),function(i){i.checked=false});
     $('allAg').checked=false;$('rcount').value='';$('rprize').value='';
-    save();render();
+    saveLocalOnly();
+    syncMeta();
+    if(API_BASE!==null)pushServerData(false);
+    render();
     rm('Round added: '+set+' · '+rlabel(r)+' · '+n+(n===1?' draw.':' draws.'),'ok');
   };
   $('rounds').onclick=function(e){
     var s=e.target.getAttribute('data-sel'), d=e.target.getAttribute('data-del');
-    if(s){activeId=s;resetStage();render()}
-    else if(d){rounds=rounds.filter(function(r){return r.id!==d});if(activeId===d)activeId=null;save();resetStage();render()}
+    if(s){
+      activeId=s;
+      syncMeta();
+      resetStage();
+      render();
+    }else if(d){
+      rounds=rounds.filter(function(r){return r.id!==d});
+      if(activeId===d)activeId=null;
+      saveLocalOnly();
+      syncMeta();
+      resetStage();
+      render();
+    }
   };
   function renderDrawInfo(){
     if(spinning)return;
@@ -2695,38 +3406,86 @@ body.pres nav,body.pres .count>div{display:none}
     if(!id||!dept){say('Enter your employee number and agency.','err');return}
     var m=allowed.filter(function(a){return norm(a.id)===norm(id)&&norm(a.dept)===norm(dept)})[0];
     if(!m){say('We could not confirm that employee number and agency. Check both and try again.','err');return}
-    if(employees.some(function(e){return norm(e.id)===norm(m.id)})){say(m.name+' is already registered.','err');return}
-    employees.push({name:m.name,id:m.id,dept:m.dept,unit:m.unit||'',at:Date.now()});
-    save();render();
+    var mk=norm(m.id);
+    if(employees.some(function(e){return norm(e.id)===mk})||winners.some(function(w){return norm(w.id)===mk})){say(m.name+' is already registered.','err');return}
+    var emp={name:m.name,id:m.id,dept:m.dept,unit:m.unit||'',at:Date.now()};
+    delete empDeleted[mk];
+    employees.push(emp);
+    saveLocalOnly();
+    syncEmployee(emp);
+    if(API_BASE!==null)pushServerData(false);
+    render();
     $('eid').value=$('dept').value='';renderPrev();
     say('Confirmed. '+m.name+' is qualified for the raffle draw.','ok');$('eid').focus();
   };
   ['eid','dept'].forEach(function(i){$(i).addEventListener('keydown',function(e){if(e.key==='Enter')$('add').click()})});
-  $('search').oninput=render;
-  $('noRepeat').onchange=renderDrawInfo;
+  var regSearchTimer=null, allowSearchTimer=null;
+  $('search').oninput=function(){
+    clearTimeout(regSearchTimer);
+    regSearchTimer=setTimeout(function(){regPage=1;renderRegisteredList();},150);
+  };
+  if($('asearch')){
+    $('asearch').oninput=function(){
+      clearTimeout(allowSearchTimer);
+      allowSearchTimer=setTimeout(function(){allowPage=1;renderAllowed();},150);
+    };
+  }
+  $('noRepeat').onchange=function(){renderDrawInfo();updateWheelsPool(true);};
 
   $('list').onclick=function(e){
     var id=e.target.getAttribute&&e.target.getAttribute('data-rm');
     if(!id)return;
-    var p=employees.filter(function(x){return x.id===id})[0];
+    var nk=norm(id);
+    var p=employees.filter(function(x){return norm(x.id)===nk})[0];
     if(p&&confirm('Remove '+p.name+' from the raffle?')){
-      employees=employees.filter(function(x){return x.id!==id});
-      winners=winners.filter(function(x){return x.id!==id});
-      save();render();
+      var nowDel=Date.now();
+      employees=employees.filter(function(x){return norm(x.id)!==nk});
+      var wasWinner=winners.some(function(x){return norm(x.id)===nk});
+      if(wasWinner)winners=winners.filter(function(x){return norm(x.id)!==nk});
+      empDeleted[nk]=nowDel;
+      if(wasWinner){winDeleted[nk]=nowDel;delete sigCache[nk];}
+      saveLocalOnly();
+      supaUpsertRows([{room:'raffle:emp:'+idKey(p.id),data:{id:p.id,name:p.name,deleted:true,deletedAt:nowDel,resetAt:Math.max(resetAt,empResetAt)}}]);
+      if(wasWinner){
+        supaUpsertRows([{room:'raffle:win:'+idKey(p.id),data:{id:p.id,name:p.name,deleted:true,deletedAt:nowDel,resetAt:Math.max(resetAt,winResetAt)}}]);
+      }
+      if(API_BASE!==null)pushServerData(false);
+      render();
     }
   };
   $('clearAll').onclick=function(){
-    if(employees.length&&confirm('Delete all registrations and winners? This cannot be undone.')){
-      employees=[];winners=[];resetAt=Date.now();
-      live={phase:'idle',name:'Ready to Spin',meta:'Click the wheel or press the button to spin.',ts:resetAt};
-      resetStageVisuals();save(true);render();renderLive();
+    if((employees.length||winners.length)&&confirm('Delete all registrations and winners? This cannot be undone.')){
+      var nowEpoch=Date.now();
+      employees=[];winners=[];empDeleted={};winDeleted={};sigCache={};
+      empResetAt=nowEpoch;winResetAt=nowEpoch;regPage=1;
+      live={phase:'idle',name:'Ready to Spin',meta:'Click the wheel or press the button to spin.',ts:nowEpoch};
+      resetStageVisuals();
+      saveLocalOnly();
+      syncMeta();
+      syncLive();
+      bestEffortDeletePrefix('raffle:emp:');
+      bestEffortDeletePrefix('raffle:win:');
+      bestEffortDeletePrefix('raffle:sig:');
+      if(API_BASE!==null)pushServerData(true);
+      render();
+      renderLive();
     }
   };
   $('clearWin').onclick=function(){
     if(winners.length&&confirm('Reset the winners list?')){
-      winners=[];resetAt=Date.now();
-      live={phase:'idle',name:'Ready to Spin',meta:'Click the wheel or press the button to spin.',ts:resetAt};
-      resetStageVisuals();save(true);render();renderLive();
+      var nowEpoch=Date.now();
+      winners=[];winDeleted={};sigCache={};
+      winResetAt=nowEpoch;
+      live={phase:'idle',name:'Ready to Spin',meta:'Click the wheel or press the button to spin.',ts:nowEpoch};
+      resetStageVisuals();
+      saveLocalOnly();
+      syncMeta();
+      syncLive();
+      bestEffortDeletePrefix('raffle:win:');
+      bestEffortDeletePrefix('raffle:sig:');
+      if(API_BASE!==null)pushServerData(true);
+      render();
+      renderLive();
     }
   };
 
@@ -2924,24 +3683,30 @@ body.pres nav,body.pres .count>div{display:none}
         triggerWinnerReveal();
 
         var dn=drawnOf(r)+1;
-        winners.push(Object.assign({},pick,{rid:r.id,n:dn,prize:r.prize||'',set:r.set||'',wonAt:Date.now()}));
-        log.push({t:Date.now(),by:by,round:r.set+' · '+rlabel(r),n:dn,name:pick.name,id:pick.id});
+        var winTs=Date.now();
+        var winRec=Object.assign({},pick,{rid:r.id,n:dn,prize:r.prize||'',set:r.set||'',wonAt:winTs});
+        var logRec={t:winTs,by:by,round:r.set+' · '+rlabel(r),n:dn,name:pick.name,id:pick.id};
+        delete winDeleted[norm(pick.id)];
+        winners.push(winRec);
+        log.push(logRec);
 
         var finInfo = r.set+' · '+rlabel(r)+' · '+dn+' of '+r.total+' drawn'+(r.prize?' · Prize: '+r.prize:'');
-        lastWonCelebrated = pick.name;
+        lastWonCelebrated = (pick.id || pick.name) + '|' + winTs;
         // Broadcast 'won' phase FIRST so any live listeners/renderers know we are in 'won' phase!
-        liveSet({phase:'won', name:pick.name, meta:winMeta, info:finInfo, targetId:pick.id, targetName:pick.name, target:pick});
-
-        // Immediately remove winner from registered employees pool
-        employees = employees.filter(function(e){ return norm(e.id) !== norm(pick.id); });
+        liveSet({phase:'won', name:pick.name, meta:winMeta, info:finInfo, targetId:pick.id, targetName:pick.name, target:pick, ts:winTs});
 
         // Auto advance activeId to next round if current round is complete
+        var roundAdvanced = false;
         if (dn >= r.total) {
           var nx = rounds.filter(function(rd){ return rd.id !== r.id && drawnOf(rd) < rd.total; })[0];
-          if (nx) activeId = nx.id;
+          if (nx) { activeId = nx.id; roundAdvanced = true; }
         }
 
-        save();
+        saveLocalOnly();
+        syncWinner(winRec);
+        syncLogEntry(logRec);
+        if (roundAdvanced) syncMeta();
+        if (API_BASE !== null) pushServerData(false);
         render();
 
         playCelebration();

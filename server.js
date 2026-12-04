@@ -24,6 +24,11 @@ const freshState = () => ({
   evInfo: {},
   activeId: null,
   resetAt: 0,
+  empResetAt: 0,
+  winResetAt: 0,
+  allowedResetAt: 0,
+  empDeleted: {},
+  winDeleted: {},
   lastUpdated: new Date().toISOString()
 });
 
@@ -44,6 +49,11 @@ function loadData() {
         evInfo: parsed.evInfo && typeof parsed.evInfo === 'object' ? parsed.evInfo : {},
         activeId: parsed.activeId || null,
         resetAt: Number(parsed.resetAt) || 0,
+        empResetAt: Number(parsed.empResetAt) || 0,
+        winResetAt: Number(parsed.winResetAt) || 0,
+        allowedResetAt: Number(parsed.allowedResetAt) || 0,
+        empDeleted: parsed.empDeleted && typeof parsed.empDeleted === 'object' ? parsed.empDeleted : {},
+        winDeleted: parsed.winDeleted && typeof parsed.winDeleted === 'object' ? parsed.winDeleted : {},
         lastUpdated: parsed.lastUpdated || new Date().toISOString()
       };
     }
@@ -56,13 +66,14 @@ function loadData() {
 }
 
 function saveData(data) {
+  const tempFile = `${DATA_FILE}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2)}.tmp`;
   try {
-    const tempFile = `${DATA_FILE}.tmp`;
     fs.writeFileSync(tempFile, JSON.stringify(data, null, 2), 'utf8');
     fs.renameSync(tempFile, DATA_FILE);
     return true;
   } catch (err) {
     console.error('[MHC Raffle Server] Error writing data file:', err.message);
+    try { if (fs.existsSync(tempFile)) fs.unlinkSync(tempFile); } catch (_) {}
     try {
       fs.writeFileSync(DATA_FILE, JSON.stringify(data, null, 2), 'utf8');
       return true;
@@ -87,6 +98,7 @@ function mergeRaffleData(serverState, incoming) {
 
   // Authoritative reset / replace
   if (incoming.forceReplace === true || inResetAt > srvResetAt) {
+    const nextRst = inResetAt > srvResetAt ? inResetAt : Date.now();
     return {
       employees: Array.isArray(incoming.employees) ? incoming.employees : [],
       winners: Array.isArray(incoming.winners) ? incoming.winners : [],
@@ -98,27 +110,72 @@ function mergeRaffleData(serverState, incoming) {
       evInfo: (incoming.evInfo && typeof incoming.evInfo === 'object') ? incoming.evInfo : {},
       activeId: incoming.activeId !== undefined ? incoming.activeId : null,
       live: incoming.live !== undefined ? incoming.live : null,
-      resetAt: inResetAt > srvResetAt ? inResetAt : Date.now(),
+      resetAt: nextRst,
+      empResetAt: Math.max(Number(incoming.empResetAt) || 0, Number(serverState.empResetAt) || 0),
+      winResetAt: Math.max(Number(incoming.winResetAt) || 0, Number(serverState.winResetAt) || 0),
+      allowedResetAt: Math.max(Number(incoming.allowedResetAt) || 0, Number(serverState.allowedResetAt) || 0),
+      empDeleted: (incoming.empDeleted && typeof incoming.empDeleted === 'object') ? incoming.empDeleted : {},
+      winDeleted: (incoming.winDeleted && typeof incoming.winDeleted === 'object') ? incoming.winDeleted : {},
       lastUpdated: new Date().toISOString()
     };
   }
 
-  const result = { ...serverState, resetAt: srvResetAt };
+  const srvEmpRst = Number(serverState.empResetAt) || 0;
+  const inEmpRst = Number(incoming.empResetAt) || 0;
+  const srvWinRst = Number(serverState.winResetAt) || 0;
+  const inWinRst = Number(incoming.winResetAt) || 0;
+  const srvAllowRst = Number(serverState.allowedResetAt) || 0;
+  const inAllowRst = Number(incoming.allowedResetAt) || 0;
 
-  // 1. Employees (registered attendees)
-  if (Array.isArray(incoming.employees)) {
+  const result = {
+    ...serverState,
+    resetAt: srvResetAt,
+    empResetAt: Math.max(srvEmpRst, inEmpRst),
+    winResetAt: Math.max(srvWinRst, inWinRst),
+    allowedResetAt: Math.max(srvAllowRst, inAllowRst)
+  };
+
+  // Merge deletion tombstones
+  const empDeleted = { ...(serverState.empDeleted || {}) };
+  if (incoming.empDeleted && typeof incoming.empDeleted === 'object') {
+    Object.keys(incoming.empDeleted).forEach(k => {
+      empDeleted[k] = Math.max(Number(empDeleted[k]) || 0, Number(incoming.empDeleted[k]) || 0);
+    });
+  }
+  const winDeleted = { ...(serverState.winDeleted || {}) };
+  if (incoming.winDeleted && typeof incoming.winDeleted === 'object') {
+    Object.keys(incoming.winDeleted).forEach(k => {
+      winDeleted[k] = Math.max(Number(winDeleted[k]) || 0, Number(incoming.winDeleted[k]) || 0);
+    });
+  }
+  result.empDeleted = empDeleted;
+  result.winDeleted = winDeleted;
+
+  // 1. Employees (keep winners in registered employees pool; honor tombstones and empResetAt)
+  if (inEmpRst > srvEmpRst) {
+    result.employees = Array.isArray(incoming.employees) ? incoming.employees : [];
+    result.empDeleted = (incoming.empDeleted && typeof incoming.empDeleted === 'object') ? incoming.empDeleted : {};
+  } else if (Array.isArray(incoming.employees) && inEmpRst >= srvEmpRst) {
     const empMap = new Map();
-    serverState.employees.forEach(e => { if (e && e.id) empMap.set(String(e.id).trim().toLowerCase(), e); });
+    serverState.employees.forEach(e => {
+      if (e && e.id) {
+        const k = String(e.id).trim().toLowerCase();
+        if (!(empDeleted[k] && (Number(e.at) || 0) <= empDeleted[k])) empMap.set(k, e);
+      }
+    });
     incoming.employees.forEach(e => {
       if (e && e.id) {
-        empMap.set(String(e.id).trim().toLowerCase(), e);
+        const k = String(e.id).trim().toLowerCase();
+        if (!(empDeleted[k] && (Number(e.at) || 0) <= empDeleted[k])) empMap.set(k, e);
       }
     });
     result.employees = Array.from(empMap.values());
   }
 
   // 2. Allowed list
-  if (Array.isArray(incoming.allowed)) {
+  if (inAllowRst > srvAllowRst) {
+    result.allowed = Array.isArray(incoming.allowed) ? incoming.allowed : [];
+  } else if (Array.isArray(incoming.allowed) && inAllowRst >= srvAllowRst) {
     const allowMap = new Map();
     serverState.allowed.forEach(a => { if (a && a.id) allowMap.set(String(a.id).trim().toLowerCase(), a); });
     incoming.allowed.forEach(a => { if (a && a.id) allowMap.set(String(a.id).trim().toLowerCase(), a); });
@@ -132,14 +189,29 @@ function mergeRaffleData(serverState, incoming) {
     result.pending = incoming.pending.filter(p => p && p.id && !allowedIds.has(String(p.id).trim().toLowerCase()) && !empIds.has(String(p.id).trim().toLowerCase()));
   }
 
-  // 4. Winners
-  if (Array.isArray(incoming.winners)) {
-    result.winners = incoming.winners;
+  // 4. Winners (smart merge by normalized ID; honor tombstones and winResetAt)
+  if (inWinRst > srvWinRst) {
+    result.winners = Array.isArray(incoming.winners) ? incoming.winners : [];
+    result.winDeleted = (incoming.winDeleted && typeof incoming.winDeleted === 'object') ? incoming.winDeleted : {};
+  } else if (Array.isArray(incoming.winners) && inWinRst >= srvWinRst) {
+    const winMap = new Map();
+    serverState.winners.forEach(w => {
+      if (w && w.id) {
+        const k = String(w.id).trim().toLowerCase();
+        if (!(winDeleted[k] && (Number(w.wonAt || w.at) || 0) <= winDeleted[k])) winMap.set(k, { ...w });
+      }
+    });
+    incoming.winners.forEach(w => {
+      if (w && w.id) {
+        const k = String(w.id).trim().toLowerCase();
+        if (!(winDeleted[k] && (Number(w.wonAt || w.at) || 0) <= winDeleted[k])) {
+          const prev = winMap.get(k);
+          winMap.set(k, prev ? { ...prev, ...w } : w);
+        }
+      }
+    });
+    result.winners = Array.from(winMap.values()).sort((a, b) => Number(a.wonAt || a.at || 0) - Number(b.wonAt || b.at || 0));
   }
-
-  // Remove any winners from active registered employees pool
-  const wonIds = new Set(result.winners.map(w => w && w.id ? String(w.id).trim().toLowerCase() : ''));
-  result.employees = result.employees.filter(e => e && e.id && !wonIds.has(String(e.id).trim().toLowerCase()));
 
   // 5. Rounds
   if (Array.isArray(incoming.rounds)) {
