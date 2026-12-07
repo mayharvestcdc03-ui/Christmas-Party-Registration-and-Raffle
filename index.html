@@ -324,7 +324,7 @@ body.wall-active #wall,
 }
 #wallWheelWrap {
   width: 100%;
-  max-width: min(68vh, 760px);
+  max-width: min(54vh, 620px, 86vw);
   aspect-ratio: 1 / 1;
   margin: 0 auto;
   position: relative;
@@ -477,7 +477,7 @@ body.wall-active #wall,
   margin-bottom: 2px !important;
 }
 #wbox:fullscreen #wallWheelWrap, #wbox:-webkit-full-screen #wallWheelWrap {
-  max-width: min(76vh, 880px) !important;
+  max-width: min(58vh, 700px, 86vw) !important;
 }
 #wbox:fullscreen #wallPointer, #wbox:-webkit-full-screen #wallPointer {
   right: -18px !important;
@@ -2549,18 +2549,21 @@ body.pres nav,body.pres .count>div{display:none}
   }
   // --- Interactive Raffle Wheel Engine (Wheel of Names / Fortune Wheel Style) ---
   var RaffleWheel = (function() {
+    var MAX_VISUAL_SLICES = 48;
     var PALETTE = [
       '#dc2626', '#2563eb', '#16a34a', '#d97706', '#7c3aed', 
       '#0891b2', '#ea580c', '#4f46e5', '#059669', '#b91c1c', 
       '#1d4ed8', '#15803d', '#b45309', '#6d28d9', '#0e7490'
     ];
 
-    function Wheel(canvasId, pointerId) {
+    function Wheel(canvasId, pointerId, opts) {
       this.canvas = typeof canvasId === 'string' ? document.getElementById(canvasId) : canvasId;
       this.pointer = typeof pointerId === 'string' ? document.getElementById(pointerId) : pointerId;
+      this.showOverlay = !!(opts && opts.showOverlay);
       this.rotation = 0;
       this.isSpinning = false;
       this.pool = [];
+      this.displayPool = [];
       this.pendingPool = null;
       this.winningItem = null;
       this.animId = null;
@@ -2573,21 +2576,85 @@ body.pres nav,body.pres .count>div{display:none}
       this.init();
     }
 
+    Wheel.prototype.buildDisplayPool = function(pool, mustIncludeTarget) {
+      if (!pool || !pool.length) {
+        if (mustIncludeTarget) {
+          var tObj = (typeof mustIncludeTarget === 'object') ? mustIncludeTarget : { id: String(mustIncludeTarget), name: String(mustIncludeTarget) };
+          return [tObj];
+        }
+        return [];
+      }
+      if (pool.length <= MAX_VISUAL_SLICES) return pool.slice();
+      var sampled = [];
+      var step = pool.length / MAX_VISUAL_SLICES;
+      for (var i = 0; i < MAX_VISUAL_SLICES; i++) {
+        sampled.push(pool[Math.floor(i * step)]);
+      }
+      if (mustIncludeTarget) {
+        var tId = (typeof mustIncludeTarget === 'object' && mustIncludeTarget) ? mustIncludeTarget.id : (typeof mustIncludeTarget === 'string' ? mustIncludeTarget : null);
+        var tName = (typeof mustIncludeTarget === 'object' && mustIncludeTarget) ? mustIncludeTarget.name : null;
+        var found = false;
+        for (var j = 0; j < sampled.length; j++) {
+          if (!sampled[j]) continue;
+          if (tId && norm(sampled[j].id) === norm(tId)) { found = true; break; }
+          if (!tId && tName && norm(sampled[j].name) === norm(tName)) { found = true; break; }
+        }
+        if (!found) {
+          var matchInPool = null;
+          for (var k = 0; k < pool.length; k++) {
+            if (!pool[k]) continue;
+            if (tId && norm(pool[k].id) === norm(tId)) { matchInPool = pool[k]; break; }
+            if (!tId && tName && norm(pool[k].name) === norm(tName)) { matchInPool = pool[k]; break; }
+          }
+          var insertItem = matchInPool || (typeof mustIncludeTarget === 'object' ? mustIncludeTarget : { id: tId || '', name: tName || 'Winner' });
+          var hash = 0;
+          var seedStr = String(tId || tName || '0');
+          for (var h = 0; h < seedStr.length; h++) hash = ((hash << 5) - hash) + seedStr.charCodeAt(h);
+          var slot = Math.abs(hash) % sampled.length;
+          sampled[slot] = insertItem;
+        }
+      }
+      return sampled;
+    };
+
     Wheel.prototype.init = function() {
       if (!this.canvas) return;
       this.ctx = this.canvas.getContext('2d');
+      var self = this;
       this.resize();
-      window.addEventListener('resize', this.resize.bind(this));
+      window.addEventListener('resize', function() { self.resize(); });
+      if (typeof ResizeObserver !== 'undefined') {
+        try {
+          var targetEl = this.canvas.parentElement || this.canvas;
+          this.resizeObserver = new ResizeObserver(function() { self.resize(); });
+          this.resizeObserver.observe(targetEl);
+        } catch (e) {}
+      }
     };
 
     Wheel.prototype.resize = function() {
       if (!this.canvas) return;
       var rect = this.canvas.getBoundingClientRect();
-      var size = Math.min(rect.width || 380, 1200);
-      if (!size || size < 100) size = 380;
       var dpr = Math.min(window.devicePixelRatio || 1, 2);
-      this.canvas.width = Math.round(size * dpr);
-      this.canvas.height = Math.round(size * dpr);
+      if (!rect || rect.width < 50 || rect.height < 50) {
+        if (!this.size) {
+          this.size = 380;
+          this.dpr = dpr;
+          this.canvas.width = Math.round(380 * dpr);
+          this.canvas.height = Math.round(380 * dpr);
+          this.needsRedrawCache = true;
+          this.draw();
+        }
+        return;
+      }
+      var size = Math.round(Math.min(rect.width, rect.height || rect.width, 1200));
+      if (!size || size < 100) size = 380;
+      var pxSize = Math.round(size * dpr);
+      if (this.canvas.width === pxSize && this.canvas.height === pxSize && this.size === size && this.dpr === dpr) {
+        return;
+      }
+      this.canvas.width = pxSize;
+      this.canvas.height = pxSize;
       this.size = size;
       this.dpr = dpr;
       this.needsRedrawCache = true;
@@ -2613,6 +2680,7 @@ body.pres nav,body.pres .count>div{display:none}
       }
       this.lastPoolKey = poolKey;
       this.pool = nextPool;
+      this.displayPool = this.buildDisplayPool(nextPool, null);
       this.pendingPool = null;
       this.needsRedrawCache = true;
       this.draw();
@@ -2624,7 +2692,11 @@ body.pres nav,body.pres .count>div{display:none}
       this.liftProgress = 0;
       if (this.pendingPool) {
         this.pool = this.pendingPool;
+        this.displayPool = this.buildDisplayPool(this.pool, null);
         this.pendingPool = null;
+        this.needsRedrawCache = true;
+      } else if (this.pool.length && this.displayPool.length !== Math.min(this.pool.length, MAX_VISUAL_SLICES)) {
+        this.displayPool = this.buildDisplayPool(this.pool, null);
         this.needsRedrawCache = true;
       }
       this.draw();
@@ -2639,8 +2711,8 @@ body.pres nav,body.pres .count>div{display:none}
 
       var cx = size / 2;
       var cy = size / 2;
-      var radius = (size / 2) - (14 * dpr);
-      var pool = this.pool;
+      var radius = (size / 2) - (22 * dpr);
+      var pool = (this.displayPool && this.displayPool.length) ? this.displayPool : this.pool;
       var N = pool.length;
 
       if (N === 0) {
@@ -2658,6 +2730,18 @@ body.pres nav,body.pres .count>div{display:none}
       }
 
       var sliceAngle = (Math.PI * 2) / N;
+      var hubRadius = radius * 0.24;
+      var maxTextWidth = Math.max(40 * dpr, radius - hubRadius - (22 * dpr));
+
+      function fitText(str, maxW) {
+        if (!str) return '';
+        if (ctx.measureText(str).width <= maxW) return str;
+        var t = str;
+        while (t.length > 2 && ctx.measureText(t + '…').width > maxW) {
+          t = t.slice(0, -1);
+        }
+        return t + '…';
+      }
 
       ctx.save();
       ctx.translate(cx, cy);
@@ -2674,56 +2758,56 @@ body.pres nav,body.pres .count>div{display:none}
         ctx.fillStyle = color;
         ctx.fill();
 
-        if (N <= 150) {
-          ctx.strokeStyle = 'rgba(255, 255, 255, 0.45)';
+        if (N > 1) {
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.5)';
           ctx.lineWidth = Math.max(1, 1.4 * dpr);
           ctx.stroke();
         }
 
         var e = pool[i];
-        var name = (e && e.name) ? e.name : (e || '');
+        var name = (e && e.name) ? String(e.name) : (e ? String(e) : '');
         var empId = (e && e.id) ? '#' + e.id : '';
         var agency = (e && e.dept) ? e.dept : '';
         var area = (e && e.unit) ? e.unit : '';
         var details = [empId, agency, area].filter(Boolean).join(' · ');
 
-        if (N <= 250 && name) {
+        if (name) {
           ctx.save();
+          if (N > 1) {
+            ctx.beginPath();
+            ctx.moveTo(0, 0);
+            ctx.arc(0, 0, radius - (4 * dpr), startAngle, endAngle);
+            ctx.closePath();
+            ctx.clip();
+          }
           ctx.rotate(startAngle + sliceAngle / 2);
           ctx.textAlign = 'right';
           ctx.textBaseline = 'middle';
           ctx.fillStyle = '#ffffff';
 
-          if (N <= 35) {
-            var fontTitle = Math.max(9.5, Math.min(22, (radius * sliceAngle * 0.44) / dpr)) * dpr;
-            var fontSub = Math.max(7.5, Math.min(14, fontTitle * 0.72)) * dpr;
+          if (N <= 18) {
+            var titleCss = Math.max(10.5, Math.min(20, ((radius / dpr) * sliceAngle * 0.34)));
+            var subCss = Math.max(8, Math.min(12.5, titleCss * 0.64));
+            var fontTitle = Math.round(titleCss * dpr);
+            var fontSub = Math.round(subCss * dpr);
 
-            ctx.font = '800 ' + Math.round(fontTitle) + 'px "Nunito", "DM Sans", sans-serif';
+            ctx.font = '800 ' + fontTitle + 'px "Nunito", "DM Sans", sans-serif';
             ctx.shadowColor = 'rgba(0,0,0,0.6)';
             ctx.shadowBlur = 3 * dpr;
-            ctx.fillText(name, radius - (14 * dpr), -4.5 * dpr);
+            ctx.fillText(fitText(name, maxTextWidth), radius - (14 * dpr), details ? (-fontSub * 0.62) : 0);
 
             if (details) {
-              ctx.font = '700 ' + Math.round(fontSub) + 'px "Nunito", "DM Sans", sans-serif';
+              ctx.font = '700 ' + fontSub + 'px "Nunito", "DM Sans", sans-serif';
               ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
-              ctx.fillText(details, radius - (14 * dpr), 6.5 * dpr);
+              ctx.fillText(fitText(details, maxTextWidth), radius - (14 * dpr), fontTitle * 0.56);
             }
           } else {
-            var fullLabel = name + (details ? ' · ' + details : '');
-            var fontSize = Math.max(7 * dpr, Math.min(16 * dpr, (radius * sliceAngle * 0.78)));
-            ctx.font = '800 ' + Math.round(fontSize) + 'px "Nunito", "DM Sans", sans-serif';
-            ctx.shadowColor = 'rgba(0,0,0,0.6)';
+            var singleCss = Math.max(9.5, Math.min(14.5, ((radius / dpr) * sliceAngle * 0.58)));
+            var fontSize = Math.round(singleCss * dpr);
+            ctx.font = '800 ' + fontSize + 'px "Nunito", "DM Sans", sans-serif';
+            ctx.shadowColor = 'rgba(0,0,0,0.65)';
             ctx.shadowBlur = 2.5 * dpr;
-
-            var maxTextWidth = radius * 0.68;
-            var trunc = fullLabel;
-            if (ctx.measureText(trunc).width > maxTextWidth) {
-              while (trunc.length > 3 && ctx.measureText(trunc + '…').width > maxTextWidth) {
-                trunc = trunc.slice(0, -1);
-              }
-              trunc += '…';
-            }
-            ctx.fillText(trunc, radius - (14 * dpr), 0);
+            ctx.fillText(fitText(name, maxTextWidth), radius - (14 * dpr), 0);
           }
           ctx.restore();
         }
@@ -2750,7 +2834,7 @@ body.pres nav,body.pres .count>div{display:none}
       var size = Math.round((this.size || 380) * dpr);
       var cx = size / 2;
       var cy = size / 2;
-      var radius = (size / 2) - (14 * dpr);
+      var radius = (size / 2) - (22 * dpr);
 
       if (this.needsRedrawCache || !this.cacheCanvas.width || this.cacheCanvas.width !== size) {
         this.renderWheelCache(size, dpr);
@@ -2765,23 +2849,20 @@ body.pres nav,body.pres .count>div{display:none}
       ctx.rotate(this.rotation);
       ctx.drawImage(this.cacheCanvas, -cx, -cy);
 
-      // 2. If a winner has been drawn, draw the enlarged 3D elevated pizza slice!
+      // 2. If a winner has been drawn, draw the enlarged 3D elevated pizza slice (bounded inside canvas)
       var W = this.winningIndex;
-      var N = this.pool.length;
+      var activePool = (this.displayPool && this.displayPool.length) ? this.displayPool : this.pool;
+      var N = activePool.length;
       if (W >= 0 && (this.liftProgress > 0 || this.winningItem)) {
         var lp = (typeof this.liftProgress === 'number' && this.liftProgress > 0) ? this.liftProgress : 1;
         var baseSliceAngle = (Math.PI * 2) / Math.max(1, N);
         var midAngle = (W + 0.5) * baseSliceAngle;
 
-        // Dramatically expand the pizza slice: both wider (angular) and longer (radial)
-        var angleMultiplier = 1 + (0.65 * lp);
-        var expandedAngle = Math.max(baseSliceAngle * angleMultiplier, baseSliceAngle + (0.22 * lp));
+        var expandedAngle = Math.max(baseSliceAngle * (1 + 0.45 * lp), Math.min(Math.PI * 0.42, baseSliceAngle + (0.20 * lp)));
         var sAngle = midAngle - (expandedAngle / 2);
         var eAngle = midAngle + (expandedAngle / 2);
-        var sliceRadius = radius * (1 + (0.18 * lp)); // 18% longer radius
-
-        // Pull outward from center like a pizza slice being pulled from the pie
-        var liftDist = (38 * dpr) * lp;
+        var sliceRadius = radius + (8 * dpr) * lp;
+        var liftDist = (10 * dpr) * lp;
         var ox = Math.cos(midAngle) * liftDist;
         var oy = Math.sin(midAngle) * liftDist;
 
@@ -2789,10 +2870,10 @@ body.pres nav,body.pres .count>div{display:none}
         ctx.translate(ox, oy);
 
         // Deep 3D elevation drop shadow under the lifted pizza slice
-        ctx.shadowColor = 'rgba(0, 0, 0, 0.68)';
-        ctx.shadowBlur = 32 * dpr;
-        ctx.shadowOffsetX = 8 * dpr;
-        ctx.shadowOffsetY = 8 * dpr;
+        ctx.shadowColor = 'rgba(0, 0, 0, 0.65)';
+        ctx.shadowBlur = 24 * dpr;
+        ctx.shadowOffsetX = 6 * dpr;
+        ctx.shadowOffsetY = 6 * dpr;
 
         // Big Pizza Wedge Sector
         ctx.beginPath();
@@ -2804,20 +2885,36 @@ body.pres nav,body.pres .count>div{display:none}
 
         // Shimmering thick golden crust border around the pizza slice
         ctx.shadowColor = 'rgba(255, 215, 0, 0.95)';
-        ctx.shadowBlur = 22 * dpr;
+        ctx.shadowBlur = 18 * dpr;
         ctx.shadowOffsetX = 0;
         ctx.shadowOffsetY = 0;
         ctx.strokeStyle = '#ffd700';
-        ctx.lineWidth = 6 * dpr;
+        ctx.lineWidth = 5 * dpr;
         ctx.stroke();
 
-        // High contrast enlarged text inside the giant lifted pizza slice (always guarantees exact winner)
-        var e = this.winningItem || (W >= 0 && W < N ? this.pool[W] : null);
-        var name = (e && e.name) ? e.name : (e || '');
+        // High contrast enlarged text inside the giant lifted pizza slice (bounded inside sliceRadius & center hub)
+        var e = this.winningItem || (W >= 0 && W < N ? activePool[W] : null);
+        var name = (e && e.name) ? String(e.name) : (e ? String(e) : '');
         var empId = (e && e.id) ? '#' + e.id : '';
         var agency = (e && e.dept) ? e.dept : '';
         var area = (e && e.unit) ? e.unit : '';
         var details = [empId, agency, area].filter(Boolean).join(' · ');
+
+        var winMaxWidth = Math.max(60 * dpr, sliceRadius - (radius * 0.28) - (18 * dpr));
+        var winTitleCss = Math.max(12, Math.min(24, (sliceRadius / dpr) * 0.08));
+        var winSubCss = Math.max(9, Math.min(15, winTitleCss * 0.66));
+        var fontTitle = Math.round(winTitleCss * dpr);
+        var fontSub = Math.round(winSubCss * dpr);
+
+        function fitWinText(str) {
+          if (!str) return '';
+          if (ctx.measureText(str).width <= winMaxWidth) return str;
+          var t = str;
+          while (t.length > 2 && ctx.measureText(t + '…').width > winMaxWidth) {
+            t = t.slice(0, -1);
+          }
+          return t + '…';
+        }
 
         ctx.save();
         ctx.rotate(midAngle);
@@ -2825,18 +2922,15 @@ body.pres nav,body.pres .count>div{display:none}
         ctx.textBaseline = 'middle';
         ctx.fillStyle = '#ffffff';
 
-        var fontTitle = Math.max(13 * dpr, Math.min(28 * dpr, sliceRadius * 0.082));
-        var fontSub = Math.max(9.5 * dpr, Math.min(18 * dpr, fontTitle * 0.72));
-
-        ctx.font = '900 ' + Math.round(fontTitle) + 'px "Nunito", "DM Sans", sans-serif';
+        ctx.font = '900 ' + fontTitle + 'px "Nunito", "DM Sans", sans-serif';
         ctx.shadowColor = 'rgba(0,0,0,0.92)';
         ctx.shadowBlur = 5 * dpr;
-        ctx.fillText(name, sliceRadius - (18 * dpr), -6 * dpr);
+        ctx.fillText(fitWinText(name), sliceRadius - (16 * dpr), details ? (-fontSub * 0.65) : 0);
 
         if (details) {
-          ctx.font = '800 ' + Math.round(fontSub) + 'px "Nunito", "DM Sans", sans-serif';
-          ctx.fillStyle = '#fef08a'; // Bright gold yellow text for employee number & details
-          ctx.fillText(details, sliceRadius - (18 * dpr), 8 * dpr);
+          ctx.font = '800 ' + fontSub + 'px "Nunito", "DM Sans", sans-serif';
+          ctx.fillStyle = '#fef08a';
+          ctx.fillText(fitWinText(details), sliceRadius - (16 * dpr), fontTitle * 0.62);
         }
         ctx.restore();
 
@@ -2846,10 +2940,10 @@ body.pres nav,body.pres .count>div{display:none}
       ctx.restore();
 
       // 3. Center Hub Cap drawn on top
-      this.drawCenterCap(ctx, cx, cy, radius * 0.26, dpr);
+      this.drawCenterCap(ctx, cx, cy, radius * 0.24, dpr);
 
-      // 4. Overlay text if idle
-      if (!this.isSpinning && this.winningIndex < 0) {
+      // 4. Optional overlay text only if explicitly enabled
+      if (this.showOverlay && !this.isSpinning && this.winningIndex < 0) {
         this.drawOverlayText(ctx, cx, cy, radius, dpr);
       }
     };
@@ -2926,13 +3020,17 @@ body.pres nav,body.pres .count>div{display:none}
         this.pendingPool = null;
         this.needsRedrawCache = true;
       }
-      if (!this.pool.length) return;
+      if (this.pool.length > MAX_VISUAL_SLICES || !this.displayPool.length) {
+        this.displayPool = this.buildDisplayPool(this.pool, target);
+        this.needsRedrawCache = true;
+      }
+      if (!this.displayPool.length) return;
       this.isSpinning = true;
       this.winningIndex = -1;
       this.winningItem = null;
       this.liftProgress = 0;
 
-      var N = this.pool.length;
+      var N = this.displayPool.length;
       var sliceAngle = (Math.PI * 2) / N;
 
       var resolvedIndex = -1;
@@ -2942,7 +3040,7 @@ body.pres nav,body.pres .count>div{display:none}
 
       if (targetId) {
         for (var i = 0; i < N; i++) {
-          if (this.pool[i] && norm(this.pool[i].id) === norm(targetId)) {
+          if (this.displayPool[i] && norm(this.displayPool[i].id) === norm(targetId)) {
             resolvedIndex = i;
             break;
           }
@@ -2950,7 +3048,7 @@ body.pres nav,body.pres .count>div{display:none}
       }
       if (resolvedIndex === -1 && targetName) {
         for (var i = 0; i < N; i++) {
-          if (this.pool[i] && norm(this.pool[i].name) === norm(targetName)) {
+          if (this.displayPool[i] && norm(this.displayPool[i].name) === norm(targetName)) {
             resolvedIndex = i;
             break;
           }
@@ -2964,18 +3062,18 @@ body.pres nav,body.pres .count>div{display:none}
           unit: (target && target.unit) || ''
         };
         if (rawIdx >= 0 && rawIdx < N) {
-          this.pool[rawIdx] = fallbackItem;
+          this.displayPool[rawIdx] = fallbackItem;
           resolvedIndex = rawIdx;
         } else {
-          this.pool.push(fallbackItem);
-          resolvedIndex = this.pool.length - 1;
-          N = this.pool.length;
+          this.displayPool.push(fallbackItem);
+          resolvedIndex = this.displayPool.length - 1;
+          N = this.displayPool.length;
           sliceAngle = (Math.PI * 2) / N;
         }
         this.needsRedrawCache = true;
       }
 
-      this.winningItem = this.pool[resolvedIndex] || target;
+      this.winningItem = this.displayPool[resolvedIndex] || target;
 
       // DEAD CENTER on the exact winning sector - NO JITTER so arrow points directly to center of the slice!
       var centerAngle = (resolvedIndex + 0.5) * sliceAngle;
@@ -3032,7 +3130,7 @@ body.pres nav,body.pres .count>div{display:none}
 
           // Smooth elastic pop-out / lift animation of the winning triangle towards the pointer!
           self.winningIndex = resolvedIndex;
-          self.winningItem = self.pool[resolvedIndex] || target;
+          self.winningItem = self.displayPool[resolvedIndex] || target;
           self.liftProgress = 0;
           var liftStart = performance.now();
           var liftDur = 450;
@@ -3066,27 +3164,35 @@ body.pres nav,body.pres .count>div{display:none}
   var pickWheel = null, wallWheel = null;
   function getPickWheel() {
     if (!pickWheel && $('pickWheelCanvas')) {
-      pickWheel = new RaffleWheel('pickWheelCanvas', 'pickPointer');
+      pickWheel = new RaffleWheel('pickWheelCanvas', 'pickPointer', { showOverlay: false });
     }
     return pickWheel;
   }
   function getWallWheel() {
     if (!wallWheel && $('wallWheelCanvas')) {
-      wallWheel = new RaffleWheel('wallWheelCanvas', 'wallPointer');
+      wallWheel = new RaffleWheel('wallWheelCanvas', 'wallPointer', { showOverlay: false });
     }
     return wallWheel;
   }
   var lastWallSpinTs = 0;
+  var lastWallSpinLocalAt = 0;
+  var pendingWallReveal = null;
+  var wallRevealTimer = null;
+  var lastWallWinnersKey = '';
   function updateWheelsPool(force) {
-    // If we're displaying a winner, keep the wheel resting on that winner until the next spin is explicitly triggered
+    // If we're displaying a winner, keep the wheel resting on that winner unless its pool is empty
     var isWonPhase = (live && live.phase === 'won') || (!spinning && lastWonCelebrated);
-    if (isWonPhase && !force) return;
-
     var r = activeRound();
     var p = r ? poolFor(r) : [];
     var pw = getPickWheel();
-    if (pw && (!pw.isSpinning || force)) pw.setPool(p, force);
     var ww = getWallWheel();
+    if (isWonPhase && !force) {
+      if (pw && !pw.pool.length && p.length) pw.setPool(p, true);
+      if (ww && !ww.pool.length && p.length) ww.setPool(p, true);
+      return;
+    }
+
+    if (pw && (!pw.isSpinning || force)) pw.setPool(p, force);
     if (ww && (!ww.isSpinning || force)) ww.setPool(p, force);
   }
 
@@ -3142,6 +3248,7 @@ body.pres nav,body.pres .count>div{display:none}
 
     var activeWins = (winners || []).filter(function(w) { return w && !w.voided; });
     if (!activeWins.length) {
+      lastWallWinnersKey = '';
       wrap.innerHTML = '<div class="wall-empty-hint">No winners drawn yet. May the luckiest ones win! 🎄</div>';
       if (countBadge) countBadge.textContent = '0 Drawn';
       return;
@@ -3154,22 +3261,45 @@ body.pres nav,body.pres .count>div{display:none}
       return Number(b.wonAt || b.at || 0) - Number(a.wonAt || a.at || 0);
     });
 
-    var html = list.map(function(w, idx) {
+    var keyParts = [list.length];
+    var cards = list.map(function(w, idx) {
       var isLatest = (idx === 0);
       var r = rounds.filter(function(rd){ return rd.id === w.rid; })[0];
       var prizeLabel = (r && r.prize) ? r.prize : (w.prize || 'Raffle Prize');
       var setLabel = (r && r.set) ? r.set : (w.set || '');
       var roundBadge = [setLabel, prizeLabel].filter(Boolean).join(' · ');
       var drawNo = w.n ? '#' + w.n : ('#' + (activeWins.length - idx));
+      keyParts.push((w.id || '') + '|' + (w.rid || '') + '|' + drawNo + '|' + (w.name || '') + '|' + (w.dept || '') + '|' + (w.unit || '') + '|' + roundBadge + '|' + (w.wonAt || w.at || ''));
 
       return '<div class="wall-winner-card' + (isLatest ? ' latest' : '') + '">' +
         '<div class="wall-winner-prize">' + (isLatest ? '⭐ LATEST · ' : '') + esc(drawNo) + (roundBadge ? ' · ' + esc(roundBadge) : '') + '</div>' +
         '<div class="wall-winner-name" title="' + esc(w.name) + '">' + esc(w.name) + '</div>' +
         '<div class="wall-winner-dept">' + esc(w.dept || '') + (w.unit ? ' · ' + esc(w.unit) : '') + (w.id ? ' (ID: ' + esc(w.id) + ')' : '') + '</div>' +
       '</div>';
-    }).join('');
+    });
 
-    wrap.innerHTML = html;
+    var wallKey = keyParts.join(';');
+    if (wallKey === lastWallWinnersKey && wrap.children.length > 0) return;
+    lastWallWinnersKey = wallKey;
+    wrap.innerHTML = cards.join('');
+  }
+
+  function revealWallWinner(d) {
+    if (!d) return;
+    setStageFade(false);
+    var wbox = $('wbox');
+    var wstatus = $('wstatus');
+    if (wbox) wbox.className = 'panel stage wall-stage won';
+    if (wstatus) {
+      wstatus.textContent = '🏆 WINNER DRAWN!';
+      wstatus.style.background = 'var(--gold)';
+    }
+    setStageNames(d.name, d.meta || 'Winner drawn!');
+    triggerWinnerReveal();
+    playCelebration();
+    launchConfetti();
+    renderWallWinners();
+    updateVoidControls();
   }
 
   function renderLive(){
@@ -3178,29 +3308,49 @@ body.pres nav,body.pres .count>div{display:none}
     if ($('pinfo')) $('pinfo').textContent = rText;
     if ($('winfo')) $('winfo').textContent = rText;
 
-    var d = live || {}, on = (d.phase === 'drawing' || d.phase === 'spinning') && (Date.now() - (d.ts || 0) < 6500);
+    var d = live || {};
+    var wbox = $('wbox');
+    var wstatus = $('wstatus');
+    var ww = getWallWheel();
+    var spinTs = Number(d.ts) || 0;
+
+    if ((d.phase === 'drawing' || d.phase === 'spinning') && spinTs && spinTs !== lastWallSpinTs) {
+      lastWallSpinTs = spinTs;
+      lastWallSpinLocalAt = Date.now();
+      pendingWallReveal = null;
+      if (wallRevealTimer) { clearTimeout(wallRevealTimer); wallRevealTimer = null; }
+      setStageFade(false);
+      if (ww && !ww.isSpinning && !spinning) {
+        if (!ww.pool.length) updateWheelsPool(true);
+        var targetObj = d.target || { id: d.targetId, name: d.targetName, index: d.targetIndex, dept: d.targetDept, unit: d.targetUnit };
+        ww.spinTo(targetObj, 3950, function() {
+          if (pendingWallReveal) {
+            var rev = pendingWallReveal;
+            pendingWallReveal = null;
+            revealWallWinner(rev);
+          }
+        });
+      }
+    }
+
+    var on = (d.phase === 'drawing' || d.phase === 'spinning') && ((Date.now() - lastWallSpinLocalAt < 8000) || (ww && ww.isSpinning));
     var isBtnDisabled = $('go').disabled || on || spinning;
     if ($('pgo') && $('pgo').disabled !== isBtnDisabled) $('pgo').disabled = isBtnDisabled;
     if ($('wgo') && $('wgo').disabled !== isBtnDisabled) $('wgo').disabled = isBtnDisabled;
 
-    var wbox = $('wbox');
-    var wstatus = $('wstatus');
-
     if(on){
+      setStageFade(false);
       if (wbox) wbox.className = 'panel stage wall-stage drawing';
       if (wstatus) {
         wstatus.textContent = '🔴 WHEEL SPINNING...';
         wstatus.style.background = 'var(--berry)';
       }
-      var spinTs = Number(d.ts) || 0;
-      var ww = getWallWheel();
-      if (ww && !ww.isSpinning && !spinning && spinTs && spinTs !== lastWallSpinTs) {
-        lastWallSpinTs = spinTs;
-        var targetObj = d.target || { id: d.targetId, name: d.targetName, index: d.targetIndex, dept: d.targetDept, unit: d.targetUnit };
-        ww.spinTo(targetObj, 3950);
+      if (!spinning) {
+        setStageNames('Spinning…', 'The wheel is spinning for the lucky winner...');
+      } else {
+        if ($('wmeta')) $('wmeta').textContent = 'The wheel is spinning for the lucky winner...';
+        if ($('pmeta')) $('pmeta').textContent = 'Spinning…';
       }
-      if ($('wmeta')) $('wmeta').textContent = 'The wheel is spinning for the lucky winner...';
-      if ($('pmeta')) $('pmeta').textContent = 'Spinning…';
     } else {
       if (shuf) {
         clearInterval(shuf);
@@ -3215,28 +3365,26 @@ body.pres nav,body.pres .count>div{display:none}
           stopRoll();
           if (shuf) { clearInterval(shuf); shuf = null; }
 
-          // Cinematic suspense fade-out of actual draw roll
-          setStageFade(true);
-          if (wstatus) {
-            wstatus.textContent = '✨ REVEALING WINNER...';
-            wstatus.style.background = 'var(--gold)';
-          }
-          if ($('wmeta')) $('wmeta').textContent = '✨ And the winner is... ✨';
-
-          setTimeout(function() {
+          if (ww && ww.isSpinning) {
+            pendingWallReveal = d;
             setStageFade(false);
-            if (wbox) wbox.className = 'panel stage wall-stage won';
+          } else {
+            // Cinematic suspense fade-out of actual draw roll
+            setStageFade(true);
             if (wstatus) {
-              wstatus.textContent = '🏆 WINNER DRAWN!';
+              wstatus.textContent = '✨ REVEALING WINNER...';
               wstatus.style.background = 'var(--gold)';
             }
-            setStageNames(d.name, d.meta || 'Winner drawn!');
-            triggerWinnerReveal();
-            playCelebration();
-            launchConfetti();
-            renderWallWinners();
-          }, 450);
-        } else {
+            if ($('wmeta')) $('wmeta').textContent = '✨ And the winner is... ✨';
+
+            if (wallRevealTimer) clearTimeout(wallRevealTimer);
+            wallRevealTimer = setTimeout(function() {
+              wallRevealTimer = null;
+              revealWallWinner(d);
+            }, 350);
+          }
+        } else if (!wallRevealTimer && !pendingWallReveal) {
+          setStageFade(false);
           if (wbox) wbox.className = 'panel stage wall-stage won';
           if (wstatus) {
             wstatus.textContent = '🏆 WINNER DRAWN!';
@@ -3245,6 +3393,9 @@ body.pres nav,body.pres .count>div{display:none}
           setStageNames(d.name, d.meta || 'Winner drawn!');
         }
       } else if (d.phase === 'voided') {
+        pendingWallReveal = null;
+        if (wallRevealTimer) { clearTimeout(wallRevealTimer); wallRevealTimer = null; }
+        setStageFade(false);
         if (wbox) wbox.className = 'panel stage wall-stage';
         if (wstatus) {
           wstatus.textContent = '🚫 VOID — NOT PRESENT';
@@ -3257,6 +3408,9 @@ body.pres nav,body.pres .count>div{display:none}
         }
       } else {
         // Idle / ready state - EXACT MIRROR OF DRAW PICKER (NO DRAW BUTTON)!
+        pendingWallReveal = null;
+        if (wallRevealTimer) { clearTimeout(wallRevealTimer); wallRevealTimer = null; }
+        setStageFade(false);
         if (wbox) wbox.className = 'panel stage wall-stage';
         if (wstatus) {
           wstatus.textContent = '✨ STAGE READY';
@@ -3555,6 +3709,8 @@ body.pres nav,body.pres .count>div{display:none}
     return r || null;
   }
   function resetStageVisuals(){
+    pendingWallReveal = null;
+    if (wallRevealTimer) { clearTimeout(wallRevealTimer); wallRevealTimer = null; }
     $('dname').textContent='Ready to draw';
     $('stage').className='panel stage';
     if ($('pname')) $('pname').textContent='Ready to Spin';
