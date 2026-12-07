@@ -521,6 +521,15 @@ body.pres nav,body.pres .count>div{display:none}
 .tag{font-size:.8rem;padding:2px 8px;border-radius:99px;background:var(--win);color:var(--ink)}
 .tag.on{background:var(--pine);color:var(--pine-ink)}
 .tag.win-badge{background:var(--win);color:var(--ink);border:1px solid var(--gold);font-weight:700}
+.tag.void-badge{background:#fee2e2;color:#991b1b;border:1px solid #fca5a5;font-weight:700}
+.void-actions{display:flex;justify-content:center;align-items:center;gap:10px;margin-top:12px;flex-wrap:wrap;padding:10px 14px;border-radius:12px;background:#fef2f2;border:1px solid #fecaca}
+.void-actions[hidden]{display:none}
+.btn.danger{background:#b91c1c;color:#fff;border-color:#b91c1c}
+.btn.danger:hover:not(:disabled){background:#991b1b}
+.btn.warn{background:#d97706;color:#fff;border-color:#d97706}
+.btn.warn:hover:not(:disabled){background:#b45309}
+.winners li.voided{opacity:.76;background:#fef2f2}
+.winners li.voided b{text-decoration:line-through;color:#991b1b}
 .pager{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 4px 2px;flex-wrap:wrap;font-size:.88rem;color:var(--muted)}
 .pager-btns{display:flex;gap:6px;align-items:center}
 .stage{text-align:center;padding:44px 20px 32px;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:420px;position:relative;background:radial-gradient(circle at center, var(--surface) 25%, var(--bg) 100%);border-radius:18px}
@@ -588,6 +597,11 @@ body.pres nav,body.pres .count>div{display:none}
       <div style="display:flex;justify-content:center;align-items:center;gap:12px;margin-top:10px;flex-wrap:wrap">
         <button class="btn" id="pgo" style="font-size:1.15rem;padding:12px 36px">SPIN WHEEL</button>
         <button class="btn alt" id="preset" type="button" style="font-size:1rem;padding:12px 20px;border-radius:10px" title="Reset wheel stage back to neutral state">↺ Reset Wheel</button>
+      </div>
+      <div class="void-actions" id="pVoidBar" hidden>
+        <span id="pVoidLabel" style="font-size:.88rem;font-weight:700;color:#991b1b"></span>
+        <button class="btn danger small" id="pvoid" type="button" style="font-size:.92rem;padding:9px 16px;border-radius:9px" title="Mark current winner as Void (Not Present) and reopen this prize slot">🚫 Void (Not Present)</button>
+        <button class="btn warn small" id="predraw" type="button" style="font-size:.92rem;padding:9px 16px;border-radius:9px" title="Void current winner (Not Present) and immediately spin for another winner">🔄 Void &amp; Pick Another</button>
       </div>
       <p class="msg" id="pmsg" role="status"></p>
     </div>
@@ -782,6 +796,11 @@ body.pres nav,body.pres .count>div{display:none}
         <button class="btn alt" id="stgReset" type="button" title="Reset stage back to neutral state">↺ Reset Stage</button>
         <button class="btn alt" id="btnSoundToggle" type="button" title="Toggle drum roll & celebration sound">🔊 Sound ON</button>
         <button class="btn alt" id="wfsStage" type="button">Full screen</button>
+      </div>
+      <div class="void-actions" id="dVoidBar" hidden>
+        <span id="dVoidLabel" style="font-size:.88rem;font-weight:700;color:#991b1b"></span>
+        <button class="btn danger small" id="dvoid" type="button" title="Mark current winner as Void (Not Present) and reopen this prize slot">🚫 Void (Not Present)</button>
+        <button class="btn warn small" id="dredraw" type="button" title="Void current winner (Not Present) and immediately draw another winner">🔄 Void &amp; Pick Another</button>
       </div>
     </div>
     <div class="tools">
@@ -1036,7 +1055,11 @@ body.pres nav,body.pres .count>div{display:none}
   }
   function renderRegisteredList(){
     var wonMap={};
-    winners.forEach(function(w){if(w&&w.id)wonMap[norm(w.id)]=1;});
+    winners.forEach(function(w){
+      if(!w||!w.id)return;
+      var k=norm(w.id);
+      if(!wonMap[k]||!w.voided)wonMap[k]=w;
+    });
     var q=($('search')?$('search').value:'').trim().toLowerCase();
     var rows=employees.filter(function(e){return !q||(e.name+' '+e.id+' '+e.dept+' '+(e.unit||'')).toLowerCase().indexOf(q)>-1});
     if(!rows.length){
@@ -1049,8 +1072,9 @@ body.pres nav,body.pres .count>div{display:none}
     var start=(regPage-1)*PAGE_SIZE, end=Math.min(rows.length,start+PAGE_SIZE), slice=rows.slice(start,end);
     $('list').innerHTML='<table><thead><tr><th>Name</th><th>Employee number</th><th>Agency</th><th>Department</th><th></th></tr></thead><tbody>'+
       slice.map(function(e){
-        var isWon=!!wonMap[norm(e.id)];
-        return '<tr><td>'+esc(e.name)+(isWon?' <span class="tag win-badge">🏆 Winner</span>':'')+'</td><td>'+esc(e.id)+'</td><td>'+esc(e.dept||'–')+'</td><td>'+esc(e.unit||'–')+
+        var wObj=wonMap[norm(e.id)];
+        var badge=wObj?(wObj.voided?' <span class="tag void-badge">🚫 Void (Not Present)</span>':' <span class="tag win-badge">🏆 Winner</span>'):'';
+        return '<tr><td>'+esc(e.name)+badge+'</td><td>'+esc(e.id)+'</td><td>'+esc(e.dept||'–')+'</td><td>'+esc(e.unit||'–')+
           '</td><td><button class="btn alt small" data-rm="'+esc(e.id)+'">Remove</button></td></tr>';
       }).join('')+'</tbody></table>'+pagerHtml('reg',regPage,totalPages,start,end,rows.length);
   }
@@ -1108,7 +1132,11 @@ body.pres nav,body.pres .count>div{display:none}
   function renderAllowed(){
     var regd={},wonMap={};
     employees.forEach(function(e){if(e&&e.id)regd[norm(e.id)]=1});
-    winners.forEach(function(w){if(w&&w.id)wonMap[norm(w.id)]=1});
+    winners.forEach(function(w){
+      if(!w||!w.id)return;
+      var k=norm(w.id);
+      if(!wonMap[k]||!w.voided)wonMap[k]=w;
+    });
     $('atitle').textContent='Allowed employees ('+allowed.length+')';
     $('gate').textContent=allowed.length?'':'Registration is closed. Ask the organizer to upload the employee list first.';
     renderPrev();
@@ -1128,8 +1156,10 @@ body.pres nav,body.pres .count>div{display:none}
     var start=(allowPage-1)*PAGE_SIZE, end=Math.min(rows.length,start+PAGE_SIZE), slice=rows.slice(start,end);
     $('alist').innerHTML='<table><thead><tr><th>Name</th><th>Employee number</th><th>Agency</th><th>Department</th><th>Status</th></tr></thead><tbody>'+
       slice.map(function(a){
-        var k=norm(a.id), on=!!regd[k], won=!!wonMap[k];
-        var st=won?'<span class="tag on">Registered</span> <span class="tag win-badge">🏆 Winner</span>':(on?'<span class="tag on">Registered</span>':'<span class="tag">Not yet</span>');
+        var k=norm(a.id), on=!!regd[k], wObj=wonMap[k];
+        var st=wObj
+          ?(wObj.voided?'<span class="tag on">Registered</span> <span class="tag void-badge">🚫 Void (Not Present)</span>':'<span class="tag on">Registered</span> <span class="tag win-badge">🏆 Winner</span>')
+          :(on?'<span class="tag on">Registered</span>':'<span class="tag">Not yet</span>');
         return '<tr><td>'+esc(a.name)+'</td><td>'+esc(a.id)+'</td><td>'+esc(a.dept)+'</td><td>'+esc(a.unit||'–')+'</td><td>'+st+'</td></tr>';
       }).join('')+'</tbody></table>'+pagerHtml('allow',allowPage,totalPages,start,end,rows.length);
   }
@@ -1369,7 +1399,11 @@ body.pres nav,body.pres .count>div{display:none}
         return;
       }
       var wonMap = {};
-      winners.forEach(function(w){ wonMap[norm(w.id)] = w; });
+      winners.forEach(function(w){
+        if (!w || !w.id) return;
+        var k = norm(w.id);
+        if (!wonMap[k] || !w.voided) wonMap[k] = w;
+      });
 
       var rows = [
         ['No.', 'Employee Number', 'Full Name', 'Agency', 'Area / Department', 'Registration Date & Time', 'Raffle Status', 'Prize Won', 'Signature Claimed']
@@ -1381,13 +1415,14 @@ body.pres nav,body.pres .count>div{display:none}
 
       list.forEach(function(e, i) {
         var w = wonMap[norm(e.id)];
-        var isWon = !!w;
+        var isWon = !!(w && !w.voided);
+        var isVoid = !!(w && w.voided);
         var prize = '–';
         var claimed = '–';
         if (w) {
           var r = rounds.filter(function(rd){ return rd.id === w.rid; })[0];
           prize = (r && r.prize) ? r.prize : (w.prize || 'Raffle Winner');
-          claimed = w.claimed ? ('Claimed on ' + new Date(w.claimed).toLocaleString()) : 'Unclaimed';
+          claimed = isVoid ? 'VOID (Not Present)' : (w.claimed ? ('Claimed on ' + new Date(w.claimed).toLocaleString()) : 'Unclaimed');
         }
         var regDate = e.at ? new Date(e.at).toLocaleString() : 'Registered';
 
@@ -1398,7 +1433,7 @@ body.pres nav,body.pres .count>div{display:none}
           e.dept || '–',
           e.unit || '–',
           regDate,
-          isWon ? 'Raffle Winner' : 'Registered / Qualified',
+          isVoid ? 'VOID (Not Present)' : (isWon ? 'Raffle Winner' : 'Registered / Qualified'),
           prize,
           claimed
         ]);
@@ -1408,9 +1443,9 @@ body.pres nav,body.pres .count>div{display:none}
     };
   }
   $('expWin').onclick=function(){
-    var rows=[['Set','Round agencies','Draw no.','Full name','Employee number','Agency','Department','Prize','Claimed','Claimed at']];
-    rounds.forEach(function(r){winners.filter(function(w){return w.rid===r.id}).forEach(function(w){rows.push([r.set,rlabel(r),w.n||'',w.name,w.id,w.dept,w.unit||'',r.prize||'',w.claimed?'Yes':'No',w.claimed?new Date(w.claimed).toLocaleString():''])})});
-    winners.filter(function(w){return !rounds.some(function(r){return r.id===w.rid})}).forEach(function(w){rows.push(['Other draws','',w.n||'',w.name,w.id,w.dept,w.unit||'','',w.claimed?'Yes':'No',w.claimed?new Date(w.claimed).toLocaleString():''])});
+    var rows=[['Set','Round agencies','Draw no.','Full name','Employee number','Agency','Department','Prize','Status','Claimed','Claimed at']];
+    rounds.forEach(function(r){winners.filter(function(w){return w.rid===r.id}).forEach(function(w){rows.push([r.set,rlabel(r),w.n||'',w.name,w.id,w.dept,w.unit||'',r.prize||'',w.voided?'VOID - Not Present':'Winner',w.claimed?'Yes':'No',w.claimed?new Date(w.claimed).toLocaleString():''])})});
+    winners.filter(function(w){return !rounds.some(function(r){return r.id===w.rid})}).forEach(function(w){rows.push(['Other draws','',w.n||'',w.name,w.id,w.dept,w.unit||'','',w.voided?'VOID - Not Present':'Winner',w.claimed?'Yes':'No',w.claimed?new Date(w.claimed).toLocaleString():''])});
     exportCSV('raffle-winners',rows,$('xmsg2'));
   };
 
@@ -1462,9 +1497,9 @@ body.pres nav,body.pres .count>div{display:none}
   };
   $('sigNoSig').onclick=function(){claim(null)};
   $('winners').onclick=function(e){
-    var c=e.target.getAttribute('data-claim'), u=e.target.getAttribute('data-unc');
+    var c=e.target.getAttribute('data-claim'), u=e.target.getAttribute('data-unc'), vd=e.target.getAttribute('data-void');
     if(c!=null){
-      var w=winners[+c];if(!w)return;
+      var w=winners[+c];if(!w||w.voided)return;
       sigIdx=+c;sigClear();
       $('sigWho').textContent='Claim for '+w.name+' (employee number '+w.id+')';
       $('xmsg2').textContent='';$('sigPanel').hidden=false;$('sigPanel').scrollIntoView({block:'nearest'});
@@ -1477,6 +1512,12 @@ body.pres nav,body.pres .count>div{display:none}
         syncWinner(x, null);
         if(API_BASE!==null)pushServerData(false);
         render();
+      }
+    }else if(vd!=null){
+      var vw=winners[+vd];
+      if(vw&&!vw.voided&&!vw.claimed&&confirm('Mark '+vw.name+' (ID '+vw.id+') as VOID (Not Present)? This will reopen the prize slot so another winner can be picked.')){
+        var actor=(currentUser&&CREDENTIALS[currentUser])?CREDENTIALS[currentUser].name:'Admin';
+        voidWinner(vw, actor, false);
       }
     }
   };
@@ -1681,7 +1722,7 @@ body.pres nav,body.pres .count>div{display:none}
     var epoch = Math.max(resetAt, winResetAt);
     var t = Number(entry.t) || Date.now();
     return supaUpsertRows([{
-      room: 'raffle:log:' + t + '_' + idKey(entry.id),
+      room: 'raffle:log:' + t + '_' + idKey(entry.id) + (entry.status ? '_void' : ''),
       data: Object.assign({}, entry, { resetAt: epoch })
     }]);
   }
@@ -1941,12 +1982,13 @@ body.pres nav,body.pres .count>div{display:none}
 
     if (room.indexOf('raffle:log:') === 0) {
       if ((Number(data.resetAt) || 0) < Math.max(resetAt, winResetAt)) return false;
-      var lk = (Number(data.t) || 0) + '|' + norm(data.id) + '|' + (data.n || '');
+      var lk = (Number(data.t) || 0) + '|' + norm(data.id) + '|' + (data.n || '') + '|' + (data.status || '');
       var exists = log.some(function(l) {
-        return l && ((Number(l.t) || 0) + '|' + norm(l.id) + '|' + (l.n || '')) === lk;
+        return l && ((Number(l.t) || 0) + '|' + norm(l.id) + '|' + (l.n || '') + '|' + (l.status || '')) === lk;
       });
       if (!exists) {
         var cleanLog = { t: data.t, by: data.by, round: data.round, n: data.n, name: data.name, id: data.id };
+        if (data.status) cleanLog.status = data.status;
         log.push(cleanLog);
         log.sort(function(a, b) { return Number(a.t || 0) - Number(b.t || 0); });
         return true;
@@ -3098,16 +3140,17 @@ body.pres nav,body.pres .count>div{display:none}
     var countBadge = $('wWinnersCount');
     if (!wrap) return;
 
-    if (!winners || !winners.length) {
+    var activeWins = (winners || []).filter(function(w) { return w && !w.voided; });
+    if (!activeWins.length) {
       wrap.innerHTML = '<div class="wall-empty-hint">No winners drawn yet. May the luckiest ones win! 🎄</div>';
       if (countBadge) countBadge.textContent = '0 Drawn';
       return;
     }
 
-    if (countBadge) countBadge.textContent = winners.length + (winners.length === 1 ? ' Winner' : ' Winners');
+    if (countBadge) countBadge.textContent = activeWins.length + (activeWins.length === 1 ? ' Winner' : ' Winners');
 
     // Sort strictly by latest timestamp descending so true latest winner is first
-    var list = winners.slice().sort(function(a, b) {
+    var list = activeWins.slice().sort(function(a, b) {
       return Number(b.wonAt || b.at || 0) - Number(a.wonAt || a.at || 0);
     });
 
@@ -3117,7 +3160,7 @@ body.pres nav,body.pres .count>div{display:none}
       var prizeLabel = (r && r.prize) ? r.prize : (w.prize || 'Raffle Prize');
       var setLabel = (r && r.set) ? r.set : (w.set || '');
       var roundBadge = [setLabel, prizeLabel].filter(Boolean).join(' · ');
-      var drawNo = w.n ? '#' + w.n : ('#' + (winners.length - idx));
+      var drawNo = w.n ? '#' + w.n : ('#' + (activeWins.length - idx));
 
       return '<div class="wall-winner-card' + (isLatest ? ' latest' : '') + '">' +
         '<div class="wall-winner-prize">' + (isLatest ? '⭐ LATEST · ' : '') + esc(drawNo) + (roundBadge ? ' · ' + esc(roundBadge) : '') + '</div>' +
@@ -3201,6 +3244,17 @@ body.pres nav,body.pres .count>div{display:none}
           }
           setStageNames(d.name, d.meta || 'Winner drawn!');
         }
+      } else if (d.phase === 'voided') {
+        if (wbox) wbox.className = 'panel stage wall-stage';
+        if (wstatus) {
+          wstatus.textContent = '🚫 VOID — NOT PRESENT';
+          wstatus.style.background = 'var(--berry)';
+        }
+        if (!spinning) {
+          var vName = d.name ? (d.name + ' — VOID') : 'Winner Voided';
+          var vMeta = d.meta || 'Not present · Ready to pick another winner.';
+          setStageNames(vName, vMeta);
+        }
       } else {
         // Idle / ready state - EXACT MIRROR OF DRAW PICKER (NO DRAW BUTTON)!
         if (wbox) wbox.className = 'panel stage wall-stage';
@@ -3220,6 +3274,7 @@ body.pres nav,body.pres .count>div{display:none}
     }
 
     renderWallWinners();
+    updateVoidControls();
   }
   function renderEvent(){
     var e=evInfo||{}, nm=e.name||'Christmas Party Raffle', dt='';
@@ -3230,20 +3285,28 @@ body.pres nav,body.pres .count>div{display:none}
     [['ename','name'],['etype','type'],['edate','date']].forEach(function(p){if(document.activeElement!==$(p[0]))$(p[0]).value=e[p[1]]||''});
   }
   function renderSummary(){
-    var pr={},ex={},wn={},cl=0,tp=0,te=0,tw=0;
+    var pr={},ex={},wn={},cl=0,tp=0,te=0,tw=0,validCount=0,voidCnt=0;
     AGENCIES.forEach(function(a){pr[a]=0;ex[a]=0;wn[a]=0});
     employees.forEach(function(e){var c=canon(e.dept);if(c)pr[c]++});
     allowed.forEach(function(e){var c=canon(e.dept);if(c)ex[c]++});
-    winners.forEach(function(w){var c=canon(w.dept);if(c)wn[c]++;if(w.claimed)cl++});
+    winners.forEach(function(w){
+      if(!w)return;
+      if(w.voided){voidCnt++;return;}
+      validCount++;
+      var c=canon(w.dept);if(c)wn[c]++;if(w.claimed)cl++;
+    });
     $('sumT').innerHTML='<table><thead><tr><th>Agency</th><th>Present</th><th>On the list</th><th>Raffle winners</th></tr></thead><tbody>'+
       AGENCIES.map(function(a){tp+=pr[a];te+=ex[a];tw+=wn[a];return '<tr><td>'+esc(a)+'</td><td>'+pr[a]+'</td><td>'+ex[a]+'</td><td>'+wn[a]+'</td></tr>'}).join('')+
       '<tr><td><b>Total</b></td><td><b>'+tp+'</b></td><td><b>'+te+'</b></td><td><b>'+tw+'</b></td></tr></tbody></table>';
     $('sumBig').textContent=tp;
-    $('sumNote').textContent='Raffle prizes claimed: '+cl+' of '+winners.length;
+    $('sumNote').textContent='Raffle prizes claimed: '+cl+' of '+validCount+(voidCnt?' ('+voidCnt+' voided — not present)':'');
   }
   function renderLog(){
     $('logv').innerHTML=log.length?'<table><thead><tr><th>Time</th><th>Pressed by</th><th>Round</th><th>Draw no.</th><th>Winner</th></tr></thead><tbody>'+
-      log.slice().reverse().map(function(l){return '<tr><td>'+esc(new Date(l.t).toLocaleString())+'</td><td>'+esc(l.by)+'</td><td>'+esc(l.round)+'</td><td>'+l.n+'</td><td>'+esc(l.name)+' ('+esc(l.id)+')</td></tr>'}).join('')+'</tbody></table>':'<div class="empty">No draws logged yet.</div>';
+      log.slice().reverse().map(function(l){
+        var badge=l.status?' <span class="tag void-badge">'+esc(l.status)+'</span>':'';
+        return '<tr><td>'+esc(new Date(l.t).toLocaleString())+'</td><td>'+esc(l.by)+'</td><td>'+esc(l.round)+'</td><td>'+(l.n||'')+'</td><td>'+esc(l.name)+' ('+esc(l.id)+')'+badge+'</td></tr>';
+      }).join('')+'</tbody></table>':'<div class="empty">No draws logged yet.</div>';
   }
   function renderExtra(){renderEvent();renderSummary();renderLog();renderLive()}
   function renderResetStats(){
@@ -3455,8 +3518,8 @@ body.pres nav,body.pres .count>div{display:none}
     $('wfsStage').onclick=function(){var el=$('stage');try{(el.requestFullscreen||el.webkitRequestFullscreen).call(el)}catch(e){}};
   }
   $('expLog').onclick=function(){
-    var rows=[['Time','Pressed by','Round','Draw no.','Winner','Employee number']];
-    log.forEach(function(l){rows.push([new Date(l.t).toLocaleString(),l.by,l.round,l.n,l.name,l.id])});
+    var rows=[['Time','Pressed by','Round','Draw no.','Winner','Employee number','Status']];
+    log.forEach(function(l){rows.push([new Date(l.t).toLocaleString(),l.by,l.round,l.n||'',l.name,l.id,l.status||'Drawn'])});
     exportCSV('draw-log',rows,$('xmsg2'));
   };
 
@@ -3480,7 +3543,7 @@ body.pres nav,body.pres .count>div{display:none}
   };
 
   function rlabel(r){return r.all?'All agencies':r.ag.join(' + ')}
-  function drawnOf(r){return winners.filter(function(w){return w.rid===r.id}).length}
+  function drawnOf(r){return winners.filter(function(w){return w&&w.rid===r.id&&!w.voided}).length}
   function activeRound(){
     var r = rounds.filter(function(r){ return r.id === activeId; })[0];
     if (r && drawnOf(r) < r.total) return r;
@@ -3516,29 +3579,127 @@ body.pres nav,body.pres .count>div{display:none}
     liveSet({phase:'idle', name:'Ready to Spin', meta:'Click the wheel or press the button to spin.'});
   }
   function poolFor(r){
-    var won={};
-    if($('noRepeat').checked)winners.forEach(function(w){won[norm(w.id)]=1});
+    var excl={};
+    winners.forEach(function(w){
+      if(w&&w.id&&(w.voided||$('noRepeat').checked))excl[norm(w.id)]=1;
+    });
     return employees.filter(function(e){
-      return (r.all||r.ag.some(function(a){return norm(a)===norm(e.dept)}))&&!won[norm(e.id)];
+      return (r.all||r.ag.some(function(a){return norm(a)===norm(e.dept)}))&&!excl[norm(e.id)];
     });
   }
+  function getCurrentStageWinner(){
+    if(!live||live.phase!=='won'||!live.targetId)return null;
+    var tk=norm(live.targetId);
+    for(var i=winners.length-1;i>=0;i--){
+      var w=winners[i];
+      if(w&&norm(w.id)===tk&&!w.voided&&!w.claimed)return w;
+    }
+    return null;
+  }
+  function updateVoidControls(){
+    var w=!spinning?getCurrentStageWinner():null;
+    var show=!!w;
+    var label=w?('Not present? '+w.name+' (ID '+w.id+')'):'';
+    if($('pVoidBar'))$('pVoidBar').hidden=!show;
+    if($('dVoidBar'))$('dVoidBar').hidden=!show;
+    if($('pVoidLabel'))$('pVoidLabel').textContent=label;
+    if($('dVoidLabel'))$('dVoidLabel').textContent=label;
+    ['pvoid','predraw','dvoid','dredraw'].forEach(function(id){
+      if($(id))$(id).disabled=spinning||!show;
+    });
+  }
+  function voidWinner(win, actor, andRedraw){
+    if(spinning||!win||win.voided||win.claimed)return;
+    var nowTs=Date.now();
+    win.voided=nowTs;
+    win.voidReason='Not Present';
+    win.voidBy=actor||'Admin';
+    delete win.claimed;delete win.sig;delete win.hasSig;
+    delete sigCache[norm(win.id)];
+    var rObj=rounds.filter(function(rd){return rd&&rd.id===win.rid})[0];
+    if(rObj)activeId=rObj.id;
+    var roundTxt=rObj?(rObj.set+' · '+rlabel(rObj)):(win.set||'Draw');
+    var logRec={t:nowTs,by:win.voidBy,round:roundTxt,n:win.n||'',name:win.name,id:win.id,status:'VOID (Not Present)'};
+    log.push(logRec);
+    lastWonCelebrated=null;
+    var pw=getPickWheel();if(pw)pw.resetWinner();
+    var ww=getWallWheel();if(ww)ww.resetWinner();
+    saveLocalOnly();
+    syncWinner(win,null);
+    syncLogEntry(logRec);
+    syncMeta();
+    if(API_BASE!==null)pushServerData(false);
+    if(!andRedraw){
+      liveSet({phase:'voided',name:win.name,meta:'🚫 VOID — Not Present · Prize slot reopened — Ready to pick another winner.',targetId:win.id,targetName:win.name,ts:nowTs});
+      updateWheelsPool(true);
+      render();
+      renderLive();
+      if($('pmsg')){$('pmsg').textContent='🚫 '+win.name+' marked as VOID (Not Present). Slot reopened.';$('pmsg').className='msg err';}
+      if($('xmsg2')){$('xmsg2').textContent='🚫 '+win.name+' marked as VOID (Not Present). Slot reopened.';$('xmsg2').className='msg err';}
+      return;
+    }
+    updateWheelsPool(true);
+    render();
+    var nextRound=activeRound();
+    var nextPool=nextRound?poolFor(nextRound):[];
+    if(nextRound&&nextPool.length){
+      drawBy=win.voidBy;
+      if($('pmsg')){$('pmsg').textContent='🔄 '+win.name+' marked as VOID (Not Present). Picking another winner…';$('pmsg').className='msg ok';}
+      if($('xmsg2')){$('xmsg2').textContent='🔄 '+win.name+' marked as VOID (Not Present). Picking another winner…';$('xmsg2').className='msg ok';}
+      $('go').click();
+    }else{
+      liveSet({phase:'voided',name:win.name,meta:'🚫 VOID — Not Present · No other eligible employees left in this round.',targetId:win.id,targetName:win.name,ts:nowTs});
+      renderLive();
+      if($('pmsg')){$('pmsg').textContent='🚫 '+win.name+' marked as VOID (Not Present). No other eligible employees left in this round.';$('pmsg').className='msg err';}
+      if($('xmsg2')){$('xmsg2').textContent='🚫 '+win.name+' marked as VOID (Not Present). No other eligible employees left in this round.';$('xmsg2').className='msg err';}
+    }
+  }
+  function handleVoidAction(isPicker, andRedraw){
+    var w=getCurrentStageWinner();
+    if(!w||spinning)return;
+    var promptMsg=andRedraw
+      ?('Mark '+w.name+' (ID '+w.id+') as VOID (Not Present) and immediately pick another winner?')
+      :('Mark '+w.name+' (ID '+w.id+') as VOID (Not Present)? This will reopen the prize slot.');
+    if(!confirm(promptMsg))return;
+    var actor;
+    if(isPicker){
+      var pn=$('pickName')?$('pickName').value.trim():'';
+      actor=pn?('Picker: '+pn):((currentUser&&CREDENTIALS[currentUser])?CREDENTIALS[currentUser].name:'Picker');
+    }else{
+      actor=(currentUser&&CREDENTIALS[currentUser])?CREDENTIALS[currentUser].name:'Admin';
+    }
+    voidWinner(w, actor, andRedraw);
+  }
+  if($('pvoid'))$('pvoid').onclick=function(){handleVoidAction(true,false)};
+  if($('predraw'))$('predraw').onclick=function(){handleVoidAction(true,true)};
+  if($('dvoid'))$('dvoid').onclick=function(){handleVoidAction(false,false)};
+  if($('dredraw'))$('dredraw').onclick=function(){handleVoidAction(false,true)};
+
   function wli(w){
     var i=winners.indexOf(w);
+    if(w.voided){
+      return '<li class="voided"><span>'+(w.n?'#'+w.n+' ':'')+'<b>'+esc(w.name)+'</b></span><span>'+esc(w.id)+(w.dept?' · '+esc(w.dept):'')+(w.unit?' · '+esc(w.unit):'')+'</span><span class="cl">'+
+        '<span class="tag void-badge">🚫 VOID — Not Present</span></span></li>';
+    }
     var sigUrl=sigCache[norm(w.id)]||w.sig||'';
     var ok=/^data:image\/(png|jpeg);base64,[A-Za-z0-9+\/=]+$/.test(sigUrl);
     var sigBadge=ok?'<img class="sig" src="'+sigUrl+'" alt="Signature of '+esc(w.name)+'">':(w.hasSig?'<span class="tag">Signature saved</span>':'');
     return '<li><span>'+(w.n?'#'+w.n+' ':'')+'<b>'+esc(w.name)+'</b></span><span>'+esc(w.id)+(w.dept?' · '+esc(w.dept):'')+(w.unit?' · '+esc(w.unit):'')+'</span><span class="cl">'+
       (w.claimed?'<span class="tag on">Claimed '+esc(new Date(w.claimed).toLocaleString())+'</span>'+sigBadge+'<button class="btn alt small" data-unc="'+i+'">Undo</button>'
-        :'<span class="tag">Unclaimed</span><button class="btn small" data-claim="'+i+'">Mark claimed</button>')+'</span></li>';
+        :'<span class="tag">Unclaimed</span><button class="btn small" data-claim="'+i+'">Mark claimed</button><button class="btn alt small" data-void="'+i+'" style="color:#991b1b;border-color:#fca5a5">Void (Not Present)</button>')+'</span></li>';
   }
   function renderWinners(){
     if(!winners.length){$('winners').innerHTML='<div class="empty">No winners drawn yet.</div>';return}
-    var cl=winners.filter(function(w){return w.claimed}).length, h='<p class="hint">Claimed '+cl+' of '+winners.length+'. '+(winners.length-cl)+' still unclaimed.</p>';
+    var valid=winners.filter(function(w){return w&&!w.voided});
+    var voidCnt=winners.length-valid.length;
+    var cl=valid.filter(function(w){return w.claimed}).length;
+    var h='<p class="hint">Claimed '+cl+' of '+valid.length+'. '+(valid.length-cl)+' still unclaimed.'+(voidCnt?' ('+voidCnt+' voided — not present)':'')+'</p>';
     rounds.forEach(function(r){
-      var ws=winners.filter(function(w){return w.rid===r.id});
-      if(ws.length)h+='<h3 class="wh">'+esc(r.set)+' · '+esc(rlabel(r))+(r.prize?' · '+esc(r.prize):'')+' ('+ws.length+' of '+r.total+' drawn, '+ws.filter(function(w){return w.claimed}).length+' claimed)</h3><ul class="winners">'+ws.map(wli).join('')+'</ul>';
+      var ws=winners.filter(function(w){return w&&w.rid===r.id});
+      var vws=ws.filter(function(w){return !w.voided});
+      if(ws.length)h+='<h3 class="wh">'+esc(r.set)+' · '+esc(rlabel(r))+(r.prize?' · '+esc(r.prize):'')+' ('+vws.length+' of '+r.total+' drawn, '+vws.filter(function(w){return w.claimed}).length+' claimed)</h3><ul class="winners">'+ws.map(wli).join('')+'</ul>';
     });
-    var other=winners.filter(function(w){return !rounds.some(function(r){return r.id===w.rid})});
+    var other=winners.filter(function(w){return w&&!rounds.some(function(r){return r.id===w.rid})});
     if(other.length)h+='<h3 class="wh">Other draws</h3><ul class="winners">'+other.map(wli).join('')+'</ul>';
     $('winners').innerHTML=h;
   }
@@ -3610,6 +3771,7 @@ body.pres nav,body.pres .count>div{display:none}
         if ($('wgo').textContent !== 'Draw next winner') $('wgo').textContent='Draw next winner';
       }
       if(!won)$('dmeta').textContent='No round selected.';
+      updateVoidControls();
       return;
     }
     var d=drawnOf(r), n=poolFor(r).length, done=d>=r.total;
@@ -3632,6 +3794,7 @@ body.pres nav,body.pres .count>div{display:none}
       if ($('wgo').textContent !== wText) $('wgo').textContent = wText;
     }
     if(!won)$('dmeta').textContent=done?'This round is complete. Next round ready.':n===0?'No eligible employees left for these agencies.':n+' eligible '+(n===1?'entry':'entries')+' in this round.';
+    updateVoidControls();
   }
 
   $('add').onclick=function(){
@@ -3868,6 +4031,7 @@ body.pres nav,body.pres .count>div{display:none}
     var winnerIdx = Math.floor(Math.random() * p.length);
     var pick = p[winnerIdx];
     spinning=true;
+    updateVoidControls();
     if ($('go')) $('go').disabled=true;
     if ($('pgo')) $('pgo').disabled=true;
     if ($('wgo')) $('wgo').disabled=true;
@@ -3955,6 +4119,7 @@ body.pres nav,body.pres .count>div{display:none}
         if (roundAdvanced) syncMeta();
         if (API_BASE !== null) pushServerData(false);
         render();
+        updateVoidControls();
 
         playCelebration();
         launchConfetti();
