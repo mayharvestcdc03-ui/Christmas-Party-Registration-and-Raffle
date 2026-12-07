@@ -808,7 +808,7 @@ body.pres nav,body.pres .count>div{display:none}
 
 <script>
 (function(){
-  var KEY_E='xmasRaffle.employees', KEY_W='xmasRaffle.winners', KEY_A='xmasRaffle.allowed', KEY_P='xmasRaffle.pending', KEY_PM='xmasRaffle.pendingRecs', KEY_I='xmasRaffle.ids2', KEY_R='xmasRaffle.rounds', KEY_L='xmasRaffle.log', KEY_V='xmasRaffle.event', KEY_RST='xmasRaffle.resetAt', KEY_ERST='xmasRaffle.empResetAt', KEY_WRST='xmasRaffle.winResetAt', KEY_ARST='xmasRaffle.allowedResetAt', KEY_EDEL='xmasRaffle.empDeleted', KEY_WDEL='xmasRaffle.winDeleted';
+  var KEY_E='xmasRaffle.employees', KEY_W='xmasRaffle.winners', KEY_A='xmasRaffle.allowed', KEY_P='xmasRaffle.pending', KEY_PM='xmasRaffle.pendingRecs', KEY_I='xmasRaffle.ids2', KEY_R='xmasRaffle.rounds', KEY_L='xmasRaffle.log', KEY_V='xmasRaffle.event', KEY_RST='xmasRaffle.resetAt', KEY_ERST='xmasRaffle.empResetAt', KEY_WRST='xmasRaffle.winResetAt', KEY_ARST='xmasRaffle.allowedResetAt', KEY_EDEL='xmasRaffle.empDeleted', KEY_WDEL='xmasRaffle.winDeleted', KEY_PRST='xmasRaffle.pendingReset';
   var AGENCIES=['MHC','Workbridge','Multi','Top Jinzai','BLGM','Omnichron'];
   function canon(s){var n=norm(s);return AGENCIES.filter(function(a){return norm(a)===n})[0]||null}
   var CREDENTIALS = {
@@ -859,6 +859,7 @@ body.pres nav,body.pres .count>div{display:none}
   var empResetAt=Number(localStorage.getItem(KEY_ERST))||0;
   var winResetAt=Number(localStorage.getItem(KEY_WRST))||0;
   var allowedResetAt=Number(localStorage.getItem(KEY_ARST))||0;
+  var pendingReset=loadObj(KEY_PRST);
   var sigCache={};
   var allowed=[];
   var PAGE_SIZE=50, regPage=1, allowPage=1;
@@ -946,6 +947,7 @@ body.pres nav,body.pres .count>div{display:none}
       localStorage.setItem(KEY_ARST,String(allowedResetAt));
       localStorage.setItem(KEY_EDEL,JSON.stringify(empDeleted));
       localStorage.setItem(KEY_WDEL,JSON.stringify(winDeleted));
+      localStorage.setItem(KEY_PRST,JSON.stringify(pendingReset||{}));
     }catch(e){console.warn('[MHC] localStorage save warning:',e)}
   }
   function save(forceReplace, skipCloud){
@@ -1153,13 +1155,14 @@ body.pres nav,body.pres .count>div{display:none}
   $('load').onclick=function(){var t=$('paste').value;if(!t.trim()){amsg('Paste the list first.','err');return}importList(t);$('paste').value=''};
   $('clearAllowed').onclick=function(){
     if(allowed.length&&confirm('Remove the allowed list? No one can register until a new list is loaded.')){
+      var nowEpoch=Math.max(Date.now(),resetAt+1,allowedResetAt+1);
       baseAllowed=[];
-      allowedResetAt=Date.now();
+      allowedResetAt=nowEpoch;
       allowPage=1;
+      pendingReset={type:'allowed',epoch:nowEpoch,clearAllowed:true};
       rebuildPendingAndAllowed();
       saveLocalOnly();
-      syncAllowed();
-      syncMeta();
+      flushPendingReset();
       if(API_BASE!==null)pushServerData(true);
       render();
     }
@@ -1526,7 +1529,8 @@ body.pres nav,body.pres .count>div{display:none}
 
   function supaUpsertRows(rows) {
     if (!supabaseClient || !rows || !rows.length) return Promise.resolve(false);
-    var nowIso = new Date().toISOString();
+    var safeMs = Math.max(Date.now(), lastSyncIso ? (Date.parse(lastSyncIso) + 1) : 0);
+    var nowIso = new Date(safeMs).toISOString();
     var batch = rows.map(function(r) {
       return { room: r.room, data: r.data, updated_at: nowIso };
     });
@@ -1535,6 +1539,7 @@ body.pres nav,body.pres .count>div{display:none}
       .upsert(batch, { onConflict: 'room' })
       .then(function(res) {
         if (!res.error) {
+          if (!lastSyncIso || nowIso > lastSyncIso) lastSyncIso = nowIso;
           if ($('syncst')) $('syncst').textContent = 'Cloud Live';
           return true;
         }
@@ -1545,6 +1550,70 @@ body.pres nav,body.pres .count>div{display:none}
         console.warn('[MHC] Supabase upsert error:', err);
         return false;
       });
+  }
+
+  function syncLegacyRaffle(legacyResetEpoch) {
+    var epoch = Number(legacyResetEpoch) || Math.max(resetAt, empResetAt, winResetAt, allowedResetAt);
+    return supaUpsertRows([{
+      room: 'raffle',
+      data: {
+        employees: employees,
+        winners: winners.map(stripSig),
+        allowed: baseAllowed,
+        pending: pending,
+        rounds: rounds,
+        log: log,
+        evInfo: evInfo,
+        live: live,
+        activeId: activeId,
+        resetAt: epoch,
+        empResetAt: empResetAt,
+        winResetAt: winResetAt,
+        allowedResetAt: allowedResetAt,
+        updated: Date.now()
+      }
+    }]);
+  }
+
+  function flushPendingReset() {
+    if (!pendingReset || !pendingReset.epoch) return Promise.resolve(true);
+    var pr = pendingReset;
+    var tasks = [syncMeta(), syncLive(), syncLegacyRaffle(pr.epoch)];
+    if (pr.clearAllowed || pr.type === 'allowed') {
+      tasks.push(syncAllowed());
+    }
+    if (pr.type === 'full') {
+      tasks.push(
+        bestEffortDeletePrefix('raffle:emp:'),
+        bestEffortDeletePrefix('raffle:win:'),
+        bestEffortDeletePrefix('raffle:sig:'),
+        bestEffortDeletePrefix('raffle:pend:'),
+        bestEffortDeletePrefix('raffle:log:')
+      );
+    } else if (pr.type === 'emp') {
+      tasks.push(
+        bestEffortDeletePrefix('raffle:emp:'),
+        bestEffortDeletePrefix('raffle:win:'),
+        bestEffortDeletePrefix('raffle:sig:'),
+        bestEffortDeletePrefix('raffle:log:')
+      );
+    } else if (pr.type === 'win') {
+      tasks.push(
+        bestEffortDeletePrefix('raffle:win:'),
+        bestEffortDeletePrefix('raffle:sig:'),
+        bestEffortDeletePrefix('raffle:log:')
+      );
+    }
+    return Promise.all(tasks).then(function(results) {
+      var metaOk = !!results[0];
+      if (metaOk) {
+        pendingReset = {};
+        saveLocalOnly();
+      }
+      return metaOk;
+    }).catch(function() {
+      return false;
+    });
   }
 
   function syncMeta() {
@@ -1706,6 +1775,7 @@ body.pres nav,body.pres .count>div{display:none}
         empResetAt = inEmpRst;
         employees = [];
         empDeleted = {};
+        regPage = 1;
         changed = true;
       }
       var inWinRst = Number(data.winResetAt) || 0;
@@ -1772,16 +1842,22 @@ body.pres nav,body.pres .count>div{display:none}
 
     if (room.indexOf('raffle:emp:') === 0) {
       var empEpoch = Math.max(resetAt, empResetAt);
-      if ((Number(data.resetAt) || 0) < empEpoch) return false;
+      var inEmpEpoch = Number(data.resetAt) || 0;
       var ek = norm(data.id);
       if (!ek) return false;
       if (data.deleted) {
         var delAt = Number(data.deletedAt) || 0;
+        if (inEmpEpoch < empEpoch && delAt <= 0) return false;
         empDeleted[ek] = Math.max(empDeleted[ek] || 0, delAt);
         var prevLen = employees.length;
-        employees = employees.filter(function(e) { return !e || norm(e.id) !== ek; });
+        employees = employees.filter(function(e) {
+          if (!e || norm(e.id) !== ek) return true;
+          if (inEmpEpoch >= empEpoch) return false;
+          return (Number(e.at) || 0) > delAt;
+        });
         return employees.length !== prevLen;
       }
+      if (inEmpEpoch < empEpoch) return false;
       if (empDeleted[ek] && (Number(data.at) || 0) <= empDeleted[ek]) return false;
       var cleanEmp = { name: data.name, id: data.id, dept: data.dept, unit: data.unit || '', at: data.at || Date.now() };
       var eIdx = -1;
@@ -1801,16 +1877,22 @@ body.pres nav,body.pres .count>div{display:none}
 
     if (room.indexOf('raffle:win:') === 0) {
       var winEpoch = Math.max(resetAt, winResetAt);
-      if ((Number(data.resetAt) || 0) < winEpoch) return false;
+      var inWinEpoch = Number(data.resetAt) || 0;
       var wk = norm(data.id);
       if (!wk) return false;
       if (data.deleted) {
         var wDelAt = Number(data.deletedAt) || 0;
+        if (inWinEpoch < winEpoch && wDelAt <= 0) return false;
         winDeleted[wk] = Math.max(winDeleted[wk] || 0, wDelAt);
         var prevWLen = winners.length;
-        winners = winners.filter(function(w) { return !w || norm(w.id) !== wk; });
+        winners = winners.filter(function(w) {
+          if (!w || norm(w.id) !== wk) return true;
+          if (inWinEpoch >= winEpoch) return false;
+          return (Number(w.wonAt || w.at) || 0) > wDelAt;
+        });
         return winners.length !== prevWLen;
       }
+      if (inWinEpoch < winEpoch) return false;
       if (winDeleted[wk] && (Number(data.wonAt || data.at) || 0) <= winDeleted[wk]) return false;
       if (data.sig) sigCache[wk] = data.sig;
       var cleanWin = stripSig(data);
@@ -1982,6 +2064,7 @@ body.pres nav,body.pres .count>div{display:none}
       if ($('syncst')) $('syncst').textContent = 'Local Mode';
       return Promise.resolve();
     }
+    var pullStartedAt = Date.now();
     var allRows = [];
     var pageSize = 1000;
     function fetchPage(offset) {
@@ -2011,7 +2094,132 @@ body.pres nav,body.pres .count>div{display:none}
             if ($('syncst')) $('syncst').textContent = 'Cloud Live';
           });
         }
-        applyShardedBatch(rows);
+        var metaRow = null;
+        var allowedRow = null;
+        var liveRow = null;
+        rows.forEach(function(row) {
+          if (row.updated_at && (!lastSyncIso || row.updated_at > lastSyncIso)) {
+            lastSyncIso = row.updated_at;
+          }
+          if (row.room === 'raffle:meta') metaRow = row;
+          else if (row.room === 'raffle:allowed') allowedRow = row;
+          else if (row.room === 'raffle:live') liveRow = row;
+        });
+
+        if (metaRow && metaRow.data) {
+          var md = metaRow.data;
+          var cloudMaxEpoch = Math.max(
+            Number(md.resetAt) || 0,
+            Number(md.empResetAt) || 0,
+            Number(md.winResetAt) || 0,
+            Number(md.allowedResetAt) || 0
+          );
+          if (pendingReset && pendingReset.epoch && Number(pendingReset.epoch) > cloudMaxEpoch) {
+            return flushPendingReset().then(function() {
+              fullSyncDone = true;
+              if (!lastSyncIso) lastSyncIso = new Date().toISOString();
+              if ($('syncst')) $('syncst').textContent = 'Cloud Live';
+            });
+          }
+          if (pendingReset && pendingReset.epoch && cloudMaxEpoch >= Number(pendingReset.epoch)) {
+            pendingReset = {};
+          }
+
+          var prevRst = resetAt;
+          var prevEmpRst = empResetAt;
+          var prevWinRst = winResetAt;
+          var prevAllowRst = allowedResetAt;
+
+          var localNewEmps = employees.filter(function(e) { return e && e.id && (Number(e.at) || 0) >= pullStartedAt; });
+          var localNewWins = winners.filter(function(w) { return w && w.id && (Number(w.wonAt || w.at) || 0) >= pullStartedAt; });
+          var localNewPend = [];
+          Object.keys(pendingRecords).forEach(function(k) {
+            var rec = pendingRecords[k];
+            if (rec && rec.id && (Number(rec.updatedAt) || 0) >= pullStartedAt) {
+              localNewPend.push(rec);
+            }
+          });
+
+          resetAt = Number(md.resetAt) || 0;
+          empResetAt = Number(md.empResetAt) || 0;
+          winResetAt = Number(md.winResetAt) || 0;
+          allowedResetAt = Number(md.allowedResetAt) || 0;
+
+          var didEpochReset = (resetAt > prevRst || empResetAt > prevEmpRst || winResetAt > prevWinRst);
+
+          rounds = Array.isArray(md.rounds) ? md.rounds : [];
+          evInfo = (md.evInfo && typeof md.evInfo === 'object') ? md.evInfo : {};
+          if (md.ids && typeof md.ids === 'object') ids = md.ids;
+          activeId = md.activeId !== undefined ? md.activeId : null;
+
+          employees = [];
+          winners = [];
+          log = [];
+          pending = [];
+          pendingRecords = {};
+          empDeleted = {};
+          winDeleted = {};
+
+          if (didEpochReset) {
+            sigCache = {};
+            regPage = 1;
+            live = null;
+          }
+
+          if (allowedRow && allowedRow.data) {
+            applyShardedRow('raffle:allowed', allowedRow.data);
+          } else if (allowedResetAt > prevAllowRst) {
+            baseAllowed = [];
+            allowPage = 1;
+          }
+
+          rows.forEach(function(row) {
+            if (row.room === 'raffle:meta' || row.room === 'raffle:allowed' || row.room === 'raffle:live') return;
+            applyShardedRow(row.room, row.data);
+          });
+
+          var empEpoch = Math.max(resetAt, empResetAt);
+          localNewEmps.forEach(function(e) {
+            var ek = norm(e.id);
+            var ts = Number(e.at) || 0;
+            if (ts >= empEpoch && !(empDeleted[ek] && ts <= empDeleted[ek]) && !employees.some(function(x) { return x && norm(x.id) === ek; })) {
+              employees.push(e);
+            }
+          });
+          var winEpoch = Math.max(resetAt, winResetAt);
+          localNewWins.forEach(function(w) {
+            var wk = norm(w.id);
+            var ts = Number(w.wonAt || w.at) || 0;
+            if (ts >= winEpoch && !(winDeleted[wk] && ts <= winDeleted[wk]) && !winners.some(function(x) { return x && norm(x.id) === wk; })) {
+              winners.push(w);
+            }
+          });
+          localNewPend.forEach(function(rec) {
+            var pk = norm(rec.id);
+            var cur = pendingRecords[pk];
+            if ((Number(rec.updatedAt) || 0) >= resetAt && (!cur || (Number(rec.updatedAt) || 0) >= (Number(cur.updatedAt) || 0))) {
+              pendingRecords[pk] = rec;
+            }
+          });
+
+          if (liveRow && liveRow.data) {
+            applyShardedRow('raffle:live', liveRow.data);
+          } else if (!live) {
+            live = { phase: 'idle', name: 'Ready to Spin', meta: 'Click the wheel or press the button to spin.', ts: Math.max(resetAt, empResetAt, winResetAt) };
+          }
+
+          rebuildPendingAndAllowed();
+          saveLocalOnly();
+          if (didEpochReset) {
+            sigClose();
+            if (typeof resetStageVisuals === 'function') resetStageVisuals();
+          }
+          render();
+          renderLive();
+        } else {
+          applyShardedBatch(rows);
+        }
+
         fullSyncDone = true;
         if (!lastSyncIso) lastSyncIso = new Date().toISOString();
         if ($('syncst')) $('syncst').textContent = 'Cloud Live';
@@ -2024,6 +2232,9 @@ body.pres nav,body.pres .count>div{display:none}
 
   function pullShardedDelta() {
     if (!supabaseClient || isDeltaPulling) return;
+    if (pendingReset && pendingReset.epoch) {
+      flushPendingReset();
+    }
     if (!fullSyncDone) {
       if (!isPulling) {
         isPulling = true;
@@ -2032,20 +2243,40 @@ body.pres nav,body.pres .count>div{display:none}
       return;
     }
     isDeltaPulling = true;
-    var sinceMs = (lastSyncIso ? Date.parse(lastSyncIso) : Date.now()) - 2000;
+    var sinceMs = (lastSyncIso ? Date.parse(lastSyncIso) : Date.now()) - 15000;
     var sinceIso = new Date(Math.max(0, sinceMs)).toISOString();
-    supabaseClient
+    var deltaReq = supabaseClient
       .from('party_sync')
       .select('room, data, updated_at')
       .like('room', 'raffle:%')
       .not('room', 'like', 'raffle:sig:%')
       .gt('updated_at', sinceIso)
       .order('updated_at', { ascending: true })
-      .limit(1000)
-      .then(function(res) {
-        if (!res.error) {
-          if (Array.isArray(res.data) && res.data.length) {
-            applyShardedBatch(res.data);
+      .limit(1000);
+    var metaReq = supabaseClient
+      .from('party_sync')
+      .select('room, data, updated_at')
+      .eq('room', 'raffle:meta')
+      .limit(1);
+
+    Promise.all([deltaReq, metaReq])
+      .then(function(results) {
+        var deltaRes = results[0] || {};
+        var metaRes = results[1] || {};
+        if (!deltaRes.error || !metaRes.error) {
+          var combined = [];
+          var hasMeta = false;
+          if (Array.isArray(deltaRes.data)) {
+            deltaRes.data.forEach(function(row) {
+              if (row && row.room === 'raffle:meta') hasMeta = true;
+              combined.push(row);
+            });
+          }
+          if (!hasMeta && Array.isArray(metaRes.data) && metaRes.data.length) {
+            combined.unshift(metaRes.data[0]);
+          }
+          if (combined.length) {
+            applyShardedBatch(combined);
           }
           if ($('syncst')) $('syncst').textContent = 'Cloud Live';
         }
@@ -3100,12 +3331,13 @@ body.pres nav,body.pres .count>div{display:none}
       }
       var clearAllowedToo=$('rstAllowed')&&$('rstAllowed').checked;
       var clearEventToo=$('rstEvent')&&$('rstEvent').checked;
-      var nowEpoch=Date.now();
+      var nowEpoch=Math.max(Date.now(),resetAt+1,empResetAt+1,winResetAt+1,allowedResetAt+1);
       employees=[];winners=[];rounds=[];log=[];pending=[];pendingRecords={};empDeleted={};winDeleted={};sigCache={};activeId=null;
       resetAt=nowEpoch;empResetAt=nowEpoch;winResetAt=nowEpoch;
       if(clearAllowedToo){baseAllowed=[];allowedResetAt=nowEpoch;}
       if(clearEventToo)evInfo={};
       regPage=1;allowPage=1;
+      pendingReset={type:'full',epoch:nowEpoch,clearAllowed:!!clearAllowedToo};
       rebuildPendingAndAllowed();
       live={phase:'idle',name:'Ready to Spin',meta:'Click the wheel or press the button to spin.',ts:resetAt};
       sigClose();
@@ -3120,21 +3352,23 @@ body.pres nav,body.pres .count>div{display:none}
       closeFullResetConfirm();
       resetStageVisuals();
       saveLocalOnly();
-      syncMeta();
-      syncLive();
-      if(clearAllowedToo)syncAllowed();
-      bestEffortDeletePrefix('raffle:emp:');
-      bestEffortDeletePrefix('raffle:win:');
-      bestEffortDeletePrefix('raffle:sig:');
-      bestEffortDeletePrefix('raffle:pend:');
-      bestEffortDeletePrefix('raffle:log:');
-      supaUpsertRows([{room:'raffle',data:{employees:[],winners:[],allowed:baseAllowed,pending:[],rounds:[],log:[],evInfo:evInfo,live:live,activeId:null,resetAt:resetAt,updated:resetAt}}]);
       if(API_BASE!==null)pushServerData(true);
       render();
       renderLive();
       renderSetup();
-      rm.textContent='✅ Full system reset complete. All selected data has been cleared locally and synced to cloud.';
-      rm.className='msg ok';
+      if($('openFullReset'))$('openFullReset').disabled=true;
+      rm.textContent='⏳ Syncing full reset to cloud…';
+      rm.className='msg';
+      flushPendingReset().then(function(ok){
+        if($('openFullReset'))$('openFullReset').disabled=false;
+        if(ok){
+          rm.textContent='✅ Full system reset complete and synced to cloud. All devices will update automatically.';
+          rm.className='msg ok';
+        }else{
+          rm.textContent='⚠️ Reset locally, but cloud sync failed. Keep this page open when internet returns to finish syncing.';
+          rm.className='msg err';
+        }
+      });
     };
   }
   $('idRows').onclick=function(e){
@@ -3454,38 +3688,51 @@ body.pres nav,body.pres .count>div{display:none}
     }
   };
   $('clearAll').onclick=function(){
-    if((employees.length||winners.length)&&confirm('Delete all registrations and winners? This cannot be undone.')){
-      var nowEpoch=Date.now();
-      employees=[];winners=[];empDeleted={};winDeleted={};sigCache={};
+    if(confirm('Delete all registrations and winners across all devices? This cannot be undone.')){
+      var nowEpoch=Math.max(Date.now(),resetAt+1,empResetAt+1,winResetAt+1);
+      employees=[];winners=[];log=[];empDeleted={};winDeleted={};sigCache={};
       empResetAt=nowEpoch;winResetAt=nowEpoch;regPage=1;
+      pendingReset={type:'emp',epoch:nowEpoch};
       live={phase:'idle',name:'Ready to Spin',meta:'Click the wheel or press the button to spin.',ts:nowEpoch};
       resetStageVisuals();
       saveLocalOnly();
-      syncMeta();
-      syncLive();
-      bestEffortDeletePrefix('raffle:emp:');
-      bestEffortDeletePrefix('raffle:win:');
-      bestEffortDeletePrefix('raffle:sig:');
       if(API_BASE!==null)pushServerData(true);
       render();
       renderLive();
+      var xm=$('xmsg1');
+      if($('clearAll'))$('clearAll').disabled=true;
+      if(xm){xm.textContent='⏳ Syncing cleared registrations to cloud…';xm.className='msg';}
+      flushPendingReset().then(function(ok){
+        if($('clearAll'))$('clearAll').disabled=false;
+        if(xm){
+          if(ok){xm.textContent='✅ All registrations and winners cleared and synced to cloud.';xm.className='msg ok';}
+          else{xm.textContent='⚠️ Cleared locally, but cloud sync failed. Keep this page open to retry.';xm.className='msg err';}
+        }
+      });
     }
   };
   $('clearWin').onclick=function(){
-    if(winners.length&&confirm('Reset the winners list?')){
-      var nowEpoch=Date.now();
-      winners=[];winDeleted={};sigCache={};
+    if(confirm('Reset the winners list across all devices?')){
+      var nowEpoch=Math.max(Date.now(),resetAt+1,winResetAt+1);
+      winners=[];log=[];winDeleted={};sigCache={};
       winResetAt=nowEpoch;
+      pendingReset={type:'win',epoch:nowEpoch};
       live={phase:'idle',name:'Ready to Spin',meta:'Click the wheel or press the button to spin.',ts:nowEpoch};
       resetStageVisuals();
       saveLocalOnly();
-      syncMeta();
-      syncLive();
-      bestEffortDeletePrefix('raffle:win:');
-      bestEffortDeletePrefix('raffle:sig:');
       if(API_BASE!==null)pushServerData(true);
       render();
       renderLive();
+      var xm=$('xmsg2');
+      if($('clearWin'))$('clearWin').disabled=true;
+      if(xm){xm.textContent='⏳ Syncing winner reset to cloud…';xm.className='msg';}
+      flushPendingReset().then(function(ok){
+        if($('clearWin'))$('clearWin').disabled=false;
+        if(xm){
+          if(ok){xm.textContent='✅ Winners list cleared and synced to cloud.';xm.className='msg ok';}
+          else{xm.textContent='⚠️ Cleared locally, but cloud sync failed. Keep this page open to retry.';xm.className='msg err';}
+        }
+      });
     }
   };
 
