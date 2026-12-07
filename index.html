@@ -2549,7 +2549,6 @@ body.pres nav,body.pres .count>div{display:none}
   }
   // --- Interactive Raffle Wheel Engine (Wheel of Names / Fortune Wheel Style) ---
   var RaffleWheel = (function() {
-    var MAX_VISUAL_SLICES = 48;
     var PALETTE = [
       '#dc2626', '#2563eb', '#16a34a', '#d97706', '#7c3aed', 
       '#0891b2', '#ea580c', '#4f46e5', '#059669', '#b91c1c', 
@@ -2563,7 +2562,6 @@ body.pres nav,body.pres .count>div{display:none}
       this.rotation = 0;
       this.isSpinning = false;
       this.pool = [];
-      this.displayPool = [];
       this.pendingPool = null;
       this.winningItem = null;
       this.animId = null;
@@ -2575,47 +2573,6 @@ body.pres nav,body.pres .count>div{display:none}
       this.needsRedrawCache = true;
       this.init();
     }
-
-    Wheel.prototype.buildDisplayPool = function(pool, mustIncludeTarget) {
-      if (!pool || !pool.length) {
-        if (mustIncludeTarget) {
-          var tObj = (typeof mustIncludeTarget === 'object') ? mustIncludeTarget : { id: String(mustIncludeTarget), name: String(mustIncludeTarget) };
-          return [tObj];
-        }
-        return [];
-      }
-      if (pool.length <= MAX_VISUAL_SLICES) return pool.slice();
-      var sampled = [];
-      var step = pool.length / MAX_VISUAL_SLICES;
-      for (var i = 0; i < MAX_VISUAL_SLICES; i++) {
-        sampled.push(pool[Math.floor(i * step)]);
-      }
-      if (mustIncludeTarget) {
-        var tId = (typeof mustIncludeTarget === 'object' && mustIncludeTarget) ? mustIncludeTarget.id : (typeof mustIncludeTarget === 'string' ? mustIncludeTarget : null);
-        var tName = (typeof mustIncludeTarget === 'object' && mustIncludeTarget) ? mustIncludeTarget.name : null;
-        var found = false;
-        for (var j = 0; j < sampled.length; j++) {
-          if (!sampled[j]) continue;
-          if (tId && norm(sampled[j].id) === norm(tId)) { found = true; break; }
-          if (!tId && tName && norm(sampled[j].name) === norm(tName)) { found = true; break; }
-        }
-        if (!found) {
-          var matchInPool = null;
-          for (var k = 0; k < pool.length; k++) {
-            if (!pool[k]) continue;
-            if (tId && norm(pool[k].id) === norm(tId)) { matchInPool = pool[k]; break; }
-            if (!tId && tName && norm(pool[k].name) === norm(tName)) { matchInPool = pool[k]; break; }
-          }
-          var insertItem = matchInPool || (typeof mustIncludeTarget === 'object' ? mustIncludeTarget : { id: tId || '', name: tName || 'Winner' });
-          var hash = 0;
-          var seedStr = String(tId || tName || '0');
-          for (var h = 0; h < seedStr.length; h++) hash = ((hash << 5) - hash) + seedStr.charCodeAt(h);
-          var slot = Math.abs(hash) % sampled.length;
-          sampled[slot] = insertItem;
-        }
-      }
-      return sampled;
-    };
 
     Wheel.prototype.init = function() {
       if (!this.canvas) return;
@@ -2680,7 +2637,6 @@ body.pres nav,body.pres .count>div{display:none}
       }
       this.lastPoolKey = poolKey;
       this.pool = nextPool;
-      this.displayPool = this.buildDisplayPool(nextPool, null);
       this.pendingPool = null;
       this.needsRedrawCache = true;
       this.draw();
@@ -2692,11 +2648,7 @@ body.pres nav,body.pres .count>div{display:none}
       this.liftProgress = 0;
       if (this.pendingPool) {
         this.pool = this.pendingPool;
-        this.displayPool = this.buildDisplayPool(this.pool, null);
         this.pendingPool = null;
-        this.needsRedrawCache = true;
-      } else if (this.pool.length && this.displayPool.length !== Math.min(this.pool.length, MAX_VISUAL_SLICES)) {
-        this.displayPool = this.buildDisplayPool(this.pool, null);
         this.needsRedrawCache = true;
       }
       this.draw();
@@ -2712,7 +2664,7 @@ body.pres nav,body.pres .count>div{display:none}
       var cx = size / 2;
       var cy = size / 2;
       var radius = (size / 2) - (22 * dpr);
-      var pool = (this.displayPool && this.displayPool.length) ? this.displayPool : this.pool;
+      var pool = this.pool;
       var N = pool.length;
 
       if (N === 0) {
@@ -2731,12 +2683,15 @@ body.pres nav,body.pres .count>div{display:none}
 
       var sliceAngle = (Math.PI * 2) / N;
       var hubRadius = radius * 0.24;
-      var maxTextWidth = Math.max(40 * dpr, radius - hubRadius - (22 * dpr));
+      var maxTextWidth = Math.max(40 * dpr, radius - hubRadius - (20 * dpr));
+      var sliceH = (radius / dpr) * sliceAngle;
 
       function fitText(str, maxW) {
         if (!str) return '';
-        if (ctx.measureText(str).width <= maxW) return str;
-        var t = str;
+        var w = ctx.measureText(str).width;
+        if (w <= maxW) return str;
+        var est = Math.max(2, Math.floor(str.length * (maxW / w)));
+        var t = str.slice(0, est);
         while (t.length > 2 && ctx.measureText(t + '…').width > maxW) {
           t = t.slice(0, -1);
         }
@@ -2758,9 +2713,9 @@ body.pres nav,body.pres .count>div{display:none}
         ctx.fillStyle = color;
         ctx.fill();
 
-        if (N > 1) {
-          ctx.strokeStyle = 'rgba(255, 255, 255, 0.5)';
-          ctx.lineWidth = Math.max(1, 1.4 * dpr);
+        if (N > 1 && N <= 250) {
+          ctx.strokeStyle = 'rgba(255, 255, 255, ' + (N > 100 ? '0.32' : '0.5') + ')';
+          ctx.lineWidth = Math.max(0.5, (N > 100 ? 0.7 : 1.3) * dpr);
           ctx.stroke();
         }
 
@@ -2786,7 +2741,7 @@ body.pres nav,body.pres .count>div{display:none}
           ctx.fillStyle = '#ffffff';
 
           if (N <= 18) {
-            var titleCss = Math.max(10.5, Math.min(20, ((radius / dpr) * sliceAngle * 0.34)));
+            var titleCss = Math.max(10.5, Math.min(20, sliceH * 0.34));
             var subCss = Math.max(8, Math.min(12.5, titleCss * 0.64));
             var fontTitle = Math.round(titleCss * dpr);
             var fontSub = Math.round(subCss * dpr);
@@ -2801,13 +2756,20 @@ body.pres nav,body.pres .count>div{display:none}
               ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
               ctx.fillText(fitText(details, maxTextWidth), radius - (14 * dpr), fontTitle * 0.56);
             }
-          } else {
-            var singleCss = Math.max(9.5, Math.min(14.5, ((radius / dpr) * sliceAngle * 0.58)));
+          } else if (N <= 60) {
+            var singleCss = Math.max(8, Math.min(14.5, sliceH * 0.66));
             var fontSize = Math.round(singleCss * dpr);
             ctx.font = '800 ' + fontSize + 'px "Nunito", "DM Sans", sans-serif';
-            ctx.shadowColor = 'rgba(0,0,0,0.65)';
-            ctx.shadowBlur = 2.5 * dpr;
+            ctx.shadowColor = 'rgba(0,0,0,0.6)';
+            ctx.shadowBlur = 2 * dpr;
             ctx.fillText(fitText(name, maxTextWidth), radius - (14 * dpr), 0);
+          } else {
+            var denseCss = Math.max(2, Math.min(12.5, sliceH * 0.72));
+            var denseFont = Math.max(3, Math.round(denseCss * dpr));
+            ctx.font = '700 ' + denseFont + 'px "Nunito", "DM Sans", sans-serif';
+            ctx.shadowColor = 'transparent';
+            ctx.shadowBlur = 0;
+            ctx.fillText(fitText(name, maxTextWidth), radius - (10 * dpr), 0);
           }
           ctx.restore();
         }
@@ -2851,7 +2813,7 @@ body.pres nav,body.pres .count>div{display:none}
 
       // 2. If a winner has been drawn, draw the enlarged 3D elevated pizza slice (bounded inside canvas)
       var W = this.winningIndex;
-      var activePool = (this.displayPool && this.displayPool.length) ? this.displayPool : this.pool;
+      var activePool = this.pool;
       var N = activePool.length;
       if (W >= 0 && (this.liftProgress > 0 || this.winningItem)) {
         var lp = (typeof this.liftProgress === 'number' && this.liftProgress > 0) ? this.liftProgress : 1;
@@ -3020,17 +2982,18 @@ body.pres nav,body.pres .count>div{display:none}
         this.pendingPool = null;
         this.needsRedrawCache = true;
       }
-      if (this.pool.length > MAX_VISUAL_SLICES || !this.displayPool.length) {
-        this.displayPool = this.buildDisplayPool(this.pool, target);
+      if (!this.pool.length && target) {
+        var tFallback = (typeof target === 'object') ? target : { id: String(target), name: String(target) };
+        this.pool = [tFallback];
         this.needsRedrawCache = true;
       }
-      if (!this.displayPool.length) return;
+      if (!this.pool.length) return;
       this.isSpinning = true;
       this.winningIndex = -1;
       this.winningItem = null;
       this.liftProgress = 0;
 
-      var N = this.displayPool.length;
+      var N = this.pool.length;
       var sliceAngle = (Math.PI * 2) / N;
 
       var resolvedIndex = -1;
@@ -3040,7 +3003,7 @@ body.pres nav,body.pres .count>div{display:none}
 
       if (targetId) {
         for (var i = 0; i < N; i++) {
-          if (this.displayPool[i] && norm(this.displayPool[i].id) === norm(targetId)) {
+          if (this.pool[i] && norm(this.pool[i].id) === norm(targetId)) {
             resolvedIndex = i;
             break;
           }
@@ -3048,7 +3011,7 @@ body.pres nav,body.pres .count>div{display:none}
       }
       if (resolvedIndex === -1 && targetName) {
         for (var i = 0; i < N; i++) {
-          if (this.displayPool[i] && norm(this.displayPool[i].name) === norm(targetName)) {
+          if (this.pool[i] && norm(this.pool[i].name) === norm(targetName)) {
             resolvedIndex = i;
             break;
           }
@@ -3062,18 +3025,18 @@ body.pres nav,body.pres .count>div{display:none}
           unit: (target && target.unit) || ''
         };
         if (rawIdx >= 0 && rawIdx < N) {
-          this.displayPool[rawIdx] = fallbackItem;
+          this.pool[rawIdx] = fallbackItem;
           resolvedIndex = rawIdx;
         } else {
-          this.displayPool.push(fallbackItem);
-          resolvedIndex = this.displayPool.length - 1;
-          N = this.displayPool.length;
+          this.pool.push(fallbackItem);
+          resolvedIndex = this.pool.length - 1;
+          N = this.pool.length;
           sliceAngle = (Math.PI * 2) / N;
         }
         this.needsRedrawCache = true;
       }
 
-      this.winningItem = this.displayPool[resolvedIndex] || target;
+      this.winningItem = this.pool[resolvedIndex] || target;
 
       // DEAD CENTER on the exact winning sector - NO JITTER so arrow points directly to center of the slice!
       var centerAngle = (resolvedIndex + 0.5) * sliceAngle;
@@ -3130,7 +3093,7 @@ body.pres nav,body.pres .count>div{display:none}
 
           // Smooth elastic pop-out / lift animation of the winning triangle towards the pointer!
           self.winningIndex = resolvedIndex;
-          self.winningItem = self.displayPool[resolvedIndex] || target;
+          self.winningItem = self.pool[resolvedIndex] || target;
           self.liftProgress = 0;
           var liftStart = performance.now();
           var liftDur = 450;
@@ -3303,12 +3266,17 @@ body.pres nav,body.pres .count>div{display:none}
   }
 
   function renderLive(){
+    var d = live || {};
+    if (d.rid && d.rid !== activeId && rounds.some(function(rd){ return rd && rd.id === d.rid; })) {
+      activeId = d.rid;
+      updateWheelsPool(true);
+    }
     var r = activeRound();
-    var rText = r ? (r.set + ' · ' + rlabel(r) + ' · ' + drawnOf(r) + ' of ' + r.total + ' drawn' + (r.prize ? ' · Prize: ' + r.prize : '')) : 'All rounds complete';
+    var eligCount = r ? poolFor(r).length : 0;
+    var rText = r ? (r.set + ' · ' + rlabel(r) + ' · ' + drawnOf(r) + ' of ' + r.total + ' drawn · ' + eligCount + ' on wheel' + (r.prize ? ' · Prize: ' + r.prize : '')) : 'All rounds complete';
     if ($('pinfo')) $('pinfo').textContent = rText;
     if ($('winfo')) $('winfo').textContent = rText;
 
-    var d = live || {};
     var wbox = $('wbox');
     var wstatus = $('wstatus');
     var ww = getWallWheel();
@@ -3321,7 +3289,7 @@ body.pres nav,body.pres .count>div{display:none}
       if (wallRevealTimer) { clearTimeout(wallRevealTimer); wallRevealTimer = null; }
       setStageFade(false);
       if (ww && !ww.isSpinning && !spinning) {
-        if (!ww.pool.length) updateWheelsPool(true);
+        updateWheelsPool(true);
         var targetObj = d.target || { id: d.targetId, name: d.targetName, index: d.targetIndex, dept: d.targetDept, unit: d.targetUnit };
         ww.spinTo(targetObj, 3950, function() {
           if (pendingWallReveal) {
@@ -3732,7 +3700,7 @@ body.pres nav,body.pres .count>div{display:none}
   }
   function resetStage(){
     resetStageVisuals();
-    liveSet({phase:'idle', name:'Ready to Spin', meta:'Click the wheel or press the button to spin.'});
+    liveSet({phase:'idle', name:'Ready to Spin', meta:'Click the wheel or press the button to spin.', rid: activeId});
   }
   function poolFor(r){
     var excl={};
@@ -3741,6 +3709,10 @@ body.pres nav,body.pres .count>div{display:none}
     });
     return employees.filter(function(e){
       return (r.all||r.ag.some(function(a){return norm(a)===norm(e.dept)}))&&!excl[norm(e.id)];
+    }).sort(function(a,b){
+      var ta=Number(a&&a.at)||0, tb=Number(b&&b.at)||0;
+      if(ta!==tb)return ta-tb;
+      return norm(a&&a.id).localeCompare(norm(b&&b.id));
     });
   }
   function getCurrentStageWinner(){
@@ -3786,7 +3758,7 @@ body.pres nav,body.pres .count>div{display:none}
     syncMeta();
     if(API_BASE!==null)pushServerData(false);
     if(!andRedraw){
-      liveSet({phase:'voided',name:win.name,meta:'🚫 VOID — Not Present · Prize slot reopened — Ready to pick another winner.',targetId:win.id,targetName:win.name,ts:nowTs});
+      liveSet({phase:'voided',name:win.name,meta:'🚫 VOID — Not Present · Prize slot reopened — Ready to pick another winner.',targetId:win.id,targetName:win.name,rid:activeId,ts:nowTs});
       updateWheelsPool(true);
       render();
       renderLive();
@@ -3804,7 +3776,7 @@ body.pres nav,body.pres .count>div{display:none}
       if($('xmsg2')){$('xmsg2').textContent='🔄 '+win.name+' marked as VOID (Not Present). Picking another winner…';$('xmsg2').className='msg ok';}
       $('go').click();
     }else{
-      liveSet({phase:'voided',name:win.name,meta:'🚫 VOID — Not Present · No other eligible employees left in this round.',targetId:win.id,targetName:win.name,ts:nowTs});
+      liveSet({phase:'voided',name:win.name,meta:'🚫 VOID — Not Present · No other eligible employees left in this round.',targetId:win.id,targetName:win.name,rid:activeId,ts:nowTs});
       renderLive();
       if($('pmsg')){$('pmsg').textContent='🚫 '+win.name+' marked as VOID (Not Present). No other eligible employees left in this round.';$('pmsg').className='msg err';}
       if($('xmsg2')){$('xmsg2').textContent='🚫 '+win.name+' marked as VOID (Not Present). No other eligible employees left in this round.';$('xmsg2').className='msg err';}
@@ -4205,6 +4177,7 @@ body.pres nav,body.pres .count>div{display:none}
     var curInfo = r.set+' · '+rlabel(r)+' · Drawing Prize: '+(r.prize||'Raffle Prize');
     liveSet({
       phase: 'spinning',
+      rid: r.id,
       targetIndex: winnerIdx,
       targetName: pick.name,
       targetId: pick.id,
@@ -4260,7 +4233,7 @@ body.pres nav,body.pres .count>div{display:none}
         var finInfo = r.set+' · '+rlabel(r)+' · '+dn+' of '+r.total+' drawn'+(r.prize?' · Prize: '+r.prize:'');
         lastWonCelebrated = (pick.id || pick.name) + '|' + winTs;
         // Broadcast 'won' phase FIRST so any live listeners/renderers know we are in 'won' phase!
-        liveSet({phase:'won', name:pick.name, meta:winMeta, info:finInfo, targetId:pick.id, targetName:pick.name, target:pick, ts:winTs});
+        liveSet({phase:'won', rid:r.id, name:pick.name, meta:winMeta, info:finInfo, targetId:pick.id, targetName:pick.name, target:pick, ts:winTs});
 
         // Auto advance activeId to next round if current round is complete
         var roundAdvanced = false;
