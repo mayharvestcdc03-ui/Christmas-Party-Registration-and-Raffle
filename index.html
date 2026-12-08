@@ -1539,11 +1539,11 @@ body.pres nav,body.pres .count>div{display:none}
     });
   }
 
-  // Local/Render API only when running on localhost or onrender.com (Cloudflare Workers / GitHub Pages use Supabase directly)
+  // Local API only when running on localhost (Render / Cloudflare Workers / GitHub Pages use Supabase directly)
   var API_BASE = (function() {
     try {
       var h = window.location.hostname;
-      if (h === 'localhost' || h === '127.0.0.1' || h === '' || h.indexOf('onrender.com') !== -1) {
+      if (h === 'localhost' || h === '127.0.0.1' || h === '') {
         return '';
       }
     } catch(e) {}
@@ -2344,7 +2344,7 @@ body.pres nav,body.pres .count>div{display:none}
       .finally(function() { isLivePulling = false; });
   }
 
-  // Legacy /api/data + /api/sync fallback ONLY when hosted on localhost or onrender.com
+  // Legacy /api/data + /api/sync fallback ONLY when hosted on localhost
   function applyRaffleData(d) {
     if (!d) return;
     var inResetAt = Number(d.resetAt) || 0;

@@ -6,17 +6,18 @@ A fullstack web application for employee attendance registration, master employe
 
 ---
 
-## 🚀 100% Ready for Online Deployment (Render.com)
+## 🚀 100% Ready for Online Deployment (Render.com — Static Site)
+
+Gamitin ang **Render Static Site** (o **Blueprint** gamit ang `render.yaml`) para eksaktong kapareho ng Cloudflare Workers — libre, walang 15-minute sleep / cold start, CDN-backed, at naka-direct **Supabase Sharded Cloud Sync** kaya real-time na magka-sync ang data sa lahat ng device at pareho ang live database sa `workers.dev`:
 
 1. Mag-login sa [render.com](https://render.com).
-2. I-click ang **New +** > **Web Service**.
-3. Piliin ang repository: `mayharvestcdc03-ui/May-Harvest-Raffle-Registration`.
-4. Awtomatikong babasahin ng Render ang `render.yaml` o i-set ang:
-   - **Environment:** `Node`
-   - **Build Command:** `npm install`
-   - **Start Command:** `node server.js`
-   - **Plan:** `Free`
-5. I-click ang **Create Web Service**. Sa loob ng 1-2 minuto ay live na ang iyong URL (hal. `https://may-harvest-raffle-registration.onrender.com`)!
+2. I-click ang **New +** > **Blueprint** (awtomatikong babasahin ang `render.yaml`) **O** **New +** > **Static Site**.
+3. Piliin ang repository: `mayharvestcdc03-ui/Christmas-Party-Registration-and-Raffle` (o `mayharvestcdc03-ui/May-Harvest-Raffle-Registration`).
+4. Kung manual **Static Site**, i-set ang:
+   - **Branch:** `main`
+   - **Build Command:** *(iwanang blangko o `echo "Static site ready"`)*
+   - **Publish Directory:** `.`
+5. I-click ang **Create Static Site** (o **Apply** sa Blueprint). Sa loob ng 1 minuto ay live na ang iyong `onrender.com` URL!
 
 ---
 

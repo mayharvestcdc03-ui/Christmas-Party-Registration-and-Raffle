@@ -1,10 +1,10 @@
 services:
   - type: web
-    name: may-harvest-raffle-registration
-    env: node
-    plan: free
-    buildCommand: npm install
-    startCommand: node server.js
-    envVars:
-      - key: NODE_ENV
-        value: production
+    name: christmas-party-registration-and-raffle
+    runtime: static
+    buildCommand: echo "Static site ready"
+    staticPublishPath: .
+    headers:
+      - path: /*
+        name: Cache-Control
+        value: no-cache
