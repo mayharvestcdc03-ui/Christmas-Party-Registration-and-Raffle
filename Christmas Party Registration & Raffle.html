@@ -312,8 +312,18 @@ body.wall-active #wall,
   opacity: 1;
   transform: scale(1.03);
 }
+.wall-main-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  width: 100%;
+  flex: 1;
+  min-height: 0;
+}
 .wall-center-stage {
   flex: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -321,6 +331,160 @@ body.wall-active #wall,
   text-align: center;
   width: 100%;
   padding: 4px 10px 6px;
+}
+.wall-next-panel {
+  width: 285px;
+  flex: 0 0 285px;
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: rgba(255, 253, 248, 0.92);
+  border: 1.5px solid var(--line);
+  border-radius: 14px;
+  padding: 12px 13px;
+  text-align: left;
+  overflow: hidden;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.05);
+  z-index: 10;
+}
+.wall-now-card {
+  background: var(--win);
+  border: 1.5px solid var(--gold);
+  border-left: 5px solid var(--berry);
+  border-radius: 10px;
+  padding: 9px 11px;
+}
+.wall-now-label {
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--berry);
+  margin-bottom: 2px;
+}
+.wall-now-set {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--pine);
+}
+.wall-now-prize {
+  font-family: "Young Serif", Georgia, serif;
+  font-size: 1.08rem;
+  font-weight: 700;
+  color: var(--ink);
+  line-height: 1.2;
+  margin: 2px 0;
+  word-break: break-word;
+}
+.wall-now-meta {
+  font-size: 0.76rem;
+  color: var(--muted);
+  font-weight: 600;
+}
+.wall-next-hdr {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding-top: 2px;
+}
+.wall-next-title {
+  font-size: 0.8rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--pine);
+}
+.wall-next-badge {
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 99px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  color: var(--muted);
+}
+.wall-next-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  overflow-y: auto;
+  flex: 1;
+  min-height: 0;
+}
+.wall-next-card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--line);
+  border-radius: 9px;
+  padding: 8px 10px;
+}
+.wall-next-card.first {
+  border-color: var(--gold);
+  border-left: 5px solid var(--gold);
+  background: var(--surface);
+  box-shadow: 0 2px 10px rgba(201, 151, 43, 0.14);
+}
+.wall-next-tag {
+  display: inline-block;
+  font-size: 0.66rem;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--gold);
+  margin-bottom: 2px;
+}
+.wall-next-prize {
+  font-weight: 700;
+  font-size: 0.9rem;
+  color: var(--ink);
+  line-height: 1.2;
+}
+.wall-next-sub {
+  font-size: 0.75rem;
+  color: var(--muted);
+  margin-top: 2px;
+}
+.wall-next-empty {
+  font-size: 0.82rem;
+  color: var(--muted);
+  font-style: italic;
+  padding: 8px 4px;
+}
+.pick-upnext {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin: 0 auto 10px;
+  padding: 6px 12px;
+  border-radius: 99px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+.pick-upnext b {
+  color: var(--pine);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .wall-next-panel {
+    background: rgba(24, 39, 31, 0.92);
+  }
+}
+:root[data-theme="dark"] .wall-next-panel {
+  background: rgba(24, 39, 31, 0.92);
+}
+@media (max-width: 900px) {
+  .wall-main-row {
+    flex-direction: column;
+  }
+  .wall-next-panel {
+    width: 100%;
+    flex: none;
+  }
 }
 #wallWheelWrap {
   width: 100%;
@@ -503,6 +667,12 @@ body.wall-active #wall,
   backdrop-filter: blur(10px) !important;
   margin-top: auto !important;
 }
+#wbox:fullscreen .wall-next-panel, #wbox:-webkit-full-screen .wall-next-panel {
+  width: 315px !important;
+  flex: 0 0 315px !important;
+  background: rgba(255, 255, 255, 0.9) !important;
+  backdrop-filter: blur(10px) !important;
+}
 #wbox:fullscreen .wall-winner-card, #wbox:-webkit-full-screen .wall-winner-card {
   min-width: 240px !important;
   max-width: 300px !important;
@@ -582,6 +752,7 @@ body.pres nav,body.pres .count>div{display:none}
   <section id="pick" hidden>
     <div class="panel stage wheel-stage">
       <p class="hint" id="pinfo"></p>
+      <div class="pick-upnext" id="pUpNextBar"></div>
       <div style="max-width:320px;margin:0 auto 6px;width:100%">
         <label for="pickName" style="text-align:left;font-size:0.85rem">Your name (recorded in the draw log)</label>
         <input id="pickName" autocomplete="off" placeholder="e.g. Juan Dela Cruz" style="text-align:center">
@@ -618,13 +789,23 @@ body.pres nav,body.pres .count>div{display:none}
         </div>
       </div>
 
-      <div class="wall-center-stage">
-        <div class="wheel-outer-wrap" id="wallWheelWrap">
-          <div class="wheel-pointer" id="wallPointer"></div>
-          <canvas id="wallWheelCanvas" class="wheel-canvas" width="400" height="400"></canvas>
+      <div class="wall-main-row">
+        <div class="wall-center-stage">
+          <div class="wheel-outer-wrap" id="wallWheelWrap">
+            <div class="wheel-pointer" id="wallPointer"></div>
+            <canvas id="wallWheelCanvas" class="wheel-canvas" width="400" height="400"></canvas>
+          </div>
+          <div class="name wbig" id="wname" style="margin:8px 0">Christmas Party Raffle</div>
+          <div class="meta" id="wmeta">Waiting for the Grand Raffle Draw... Good luck to all employees!</div>
         </div>
-        <div class="name wbig" id="wname" style="margin:8px 0">Christmas Party Raffle</div>
-        <div class="meta" id="wmeta">Waiting for the Grand Raffle Draw... Good luck to all employees!</div>
+        <aside class="wall-next-panel" id="wNextPanel" aria-label="Current and upcoming raffle sets">
+          <div class="wall-now-card" id="wNowCard"></div>
+          <div class="wall-next-hdr">
+            <span class="wall-next-title">⏭️ Next Set of Raffle</span>
+            <span class="wall-next-badge" id="wUpNextCount">0 left</span>
+          </div>
+          <div class="wall-next-list" id="wUpNextList"></div>
+        </aside>
       </div>
 
       <div class="wall-winners-wrap" id="wWinnersWrap">
@@ -874,7 +1055,7 @@ body.pres nav,body.pres .count>div{display:none}
   var pending=load(KEY_P), pendingRecords=loadObj(KEY_PM), ids=loadObj(KEY_I), rounds=load(KEY_R), log=load(KEY_L), evInfo=loadObj(KEY_V);
   var empDeleted=loadObj(KEY_EDEL), winDeleted=loadObj(KEY_WDEL);
   var pendingOutbox=loadObj(KEY_OUTBOX), metaBaseRounds=load(KEY_METABASE);
-  var live=null, drawBy=null, dbh=null, seen={}, synced={}, activeId=null;
+  var live=null, drawBy=null, dbh=null, seen={}, synced={}, activeId=null, lastMetaActiveMs=0;
   var resetAt=Number(localStorage.getItem(KEY_RST))||0;
   var empResetAt=Number(localStorage.getItem(KEY_ERST))||0;
   var winResetAt=Number(localStorage.getItem(KEY_WRST))||0;
@@ -990,8 +1171,8 @@ body.pres nav,body.pres .count>div{display:none}
     else if(which==='list'){renderAllowed();renderPending();}
     else if(which==='man')renderPending();
     else if(which==='draw'){renderWinners();renderRounds();renderDrawInfo();renderLog();loadMissingSignatures();}
-    else if(which==='pick'){renderDrawInfo();if(typeof updateWheelsPool==='function')updateWheelsPool();}
-    else if(which==='wall'){renderDrawInfo();renderWallWinners();if(typeof updateWheelsPool==='function')updateWheelsPool();}
+    else if(which==='pick'){renderDrawInfo();renderStageRoundInfo();renderUpNext();if(typeof updateWheelsPool==='function')updateWheelsPool();}
+    else if(which==='wall'){renderDrawInfo();renderStageRoundInfo();renderUpNext();renderWallWinners();if(typeof updateWheelsPool==='function')updateWheelsPool();}
     else if(which==='sum')renderSummary();
     else if(which==='event')renderEvent();
     else if(which==='setup')renderSetup();
@@ -1093,8 +1274,8 @@ body.pres nav,body.pres .count>div{display:none}
     else if(current==='list'){renderAllowed();renderPending();}
     else if(current==='man')renderPending();
     else if(current==='draw'){renderWinners();renderRounds();renderDrawInfo();renderLog();loadMissingSignatures();}
-    else if(current==='pick'){renderDrawInfo();if(typeof updateWheelsPool==='function')updateWheelsPool();}
-    else if(current==='wall'){renderDrawInfo();renderWallWinners();if(typeof updateWheelsPool==='function')updateWheelsPool();}
+    else if(current==='pick'){renderDrawInfo();renderStageRoundInfo();renderUpNext();if(typeof updateWheelsPool==='function')updateWheelsPool();}
+    else if(current==='wall'){renderDrawInfo();renderStageRoundInfo();renderUpNext();renderWallWinners();if(typeof updateWheelsPool==='function')updateWheelsPool();}
     else if(current==='sum')renderSummary();
     else if(current==='setup'&&typeof renderResetStats==='function')renderResetStats();
   }
@@ -2147,6 +2328,7 @@ body.pres nav,body.pres .count>div{display:none}
         metaBaseRounds = JSON.parse(JSON.stringify(rounds));
         saveMetaBaseRounds(metaBaseRounds);
         activeId = data.activeId || null;
+        lastMetaActiveMs = Math.max(lastMetaActiveMs, parseTs(rowUpdatedAt || data.updated) || serverNow());
         if (data.ids && typeof data.ids === 'object') ids = data.ids;
         evInfo = (data.evInfo && typeof data.evInfo === 'object') ? data.evInfo : {};
         live = { phase: 'idle', name: 'Ready to Spin', meta: 'Click the wheel or press the button to spin.', ts: inResetAt };
@@ -2199,6 +2381,7 @@ body.pres nav,body.pres .count>div{display:none}
       }
       if (data.activeId !== undefined && data.activeId !== activeId) {
         activeId = data.activeId;
+        lastMetaActiveMs = Math.max(lastMetaActiveMs, parseTs(rowUpdatedAt || data.updated) || serverNow());
         changed = true;
       }
       return changed;
@@ -2581,6 +2764,7 @@ body.pres nav,body.pres .count>div{display:none}
           evInfo = (md.evInfo && typeof md.evInfo === 'object') ? md.evInfo : {};
           if (md.ids && typeof md.ids === 'object') ids = md.ids;
           activeId = md.activeId !== undefined ? md.activeId : null;
+          lastMetaActiveMs = Math.max(lastMetaActiveMs, parseTs((metaRow && metaRow.updated_at) || md.updated) || serverNow());
 
           employees = [];
           winners = [];
@@ -3675,10 +3859,10 @@ body.pres nav,body.pres .count>div{display:none}
   var pendingWallReveal = null;
   var wallRevealTimer = null;
   var lastWallWinnersKey = '';
-  function updateWheelsPool(force) {
+  function updateWheelsPool(force, explicitRound) {
     // If we're displaying a winner, keep the wheel resting on that winner unless its pool is empty
     var isWonPhase = (live && live.phase === 'won') || (!spinning && lastWonCelebrated);
-    var r = activeRound();
+    var r = explicitRound || activeRound();
     var p = r ? poolFor(r) : [];
     var pw = getPickWheel();
     var ww = getWallWheel();
@@ -3798,31 +3982,137 @@ body.pres nav,body.pres .count>div{display:none}
     updateVoidControls();
   }
 
+  function formatRoundSummary(r) {
+    if (!r) return 'All rounds complete';
+    var eligCount = poolFor(r).length;
+    return r.set + ' · ' + rlabel(r) + ' · ' + drawnOf(r) + ' of ' + r.total + ' drawn · ' + eligCount + ' on wheel' + (r.prize ? ' · Prize: ' + r.prize : '');
+  }
+
+  function getStageDisplayRounds() {
+    var d = live || {};
+    var liveRound = d.rid ? findRoundById(d.rid) : null;
+    var actRound = activeRound();
+    var isSpinPhase = (d.phase === 'spinning' || d.phase === 'drawing');
+    var isWonPhase = (d.phase === 'won');
+    var wallRound = (isSpinPhase || isWonPhase) ? (liveRound || actRound) : actRound;
+    var pickRound = isSpinPhase ? (liveRound || actRound) : actRound;
+    return {
+      d: d,
+      liveRound: liveRound,
+      actRound: actRound,
+      isSpinPhase: isSpinPhase,
+      isWonPhase: isWonPhase,
+      wallRound: wallRound,
+      pickRound: pickRound
+    };
+  }
+
+  function renderStageRoundInfo() {
+    var ctx = getStageDisplayRounds();
+    var d = ctx.d;
+    var wText = ctx.wallRound
+      ? formatRoundSummary(ctx.wallRound)
+      : ((ctx.isSpinPhase || ctx.isWonPhase) && d.info ? d.info : 'All rounds complete');
+    var pText = ctx.pickRound
+      ? formatRoundSummary(ctx.pickRound)
+      : (ctx.isSpinPhase && d.info ? d.info : 'All rounds complete');
+    if ($('winfo') && $('winfo').textContent !== wText) $('winfo').textContent = wText;
+    if ($('pinfo') && $('pinfo').textContent !== pText) $('pinfo').textContent = pText;
+  }
+
+  function renderUpNext() {
+    var ctx = getStageDisplayRounds();
+    var wallRound = ctx.wallRound;
+    var pickRound = ctx.pickRound;
+
+    var nowCard = $('wNowCard');
+    if (nowCard) {
+      if (wallRound) {
+        var nowLbl = (ctx.isWonPhase && ctx.liveRound)
+          ? '🏆 JUST WON'
+          : (ctx.isSpinPhase ? '🔴 NOW SPINNING' : '🎯 CURRENT SET');
+        var nowPrize = wallRound.prize || 'Raffle Prize';
+        var nowMeta = rlabel(wallRound) + ' · ' + drawnOf(wallRound) + ' of ' + wallRound.total + ' drawn';
+        nowCard.innerHTML =
+          '<div class="wall-now-label">' + nowLbl + '</div>' +
+          '<div class="wall-now-set">' + esc(wallRound.set) + '</div>' +
+          '<div class="wall-now-prize">' + esc(nowPrize) + '</div>' +
+          '<div class="wall-now-meta">' + esc(nowMeta) + '</div>';
+      } else {
+        nowCard.innerHTML =
+          '<div class="wall-now-label">🎯 CURRENT SET</div>' +
+          '<div class="wall-now-prize">All rounds complete</div>' +
+          '<div class="wall-now-meta">No active raffle sets left.</div>';
+      }
+    }
+
+    var upListEl = $('wUpNextList');
+    var upCountEl = $('wUpNextCount');
+    if (upListEl) {
+      var anchorId = wallRound ? wallRound.id : activeId;
+      var allUpcoming = findUpcomingRounds(anchorId, rounds.length);
+      var upcoming = allUpcoming.slice(0, 4);
+      if (upCountEl) upCountEl.textContent = allUpcoming.length + ' left';
+      if (upcoming.length) {
+        upListEl.innerHTML = upcoming.map(function(rd, idx) {
+          var rem = Math.max(0, rd.total - drawnOf(rd));
+          return '<div class="wall-next-card' + (idx === 0 ? ' first' : '') + '">' +
+            (idx === 0 ? '<div class="wall-next-tag">NEXT UP</div>' : '') +
+            '<div class="wall-next-prize">' + esc(rd.set) + ' · ' + esc(rd.prize || 'Raffle Prize') + '</div>' +
+            '<div class="wall-next-sub">' + esc(rlabel(rd)) + ' · ' + rem + (rem === 1 ? ' draw' : ' draws') + '</div>' +
+          '</div>';
+        }).join('');
+      } else if (wallRound && drawnOf(wallRound) < wallRound.total) {
+        upListEl.innerHTML = '<div class="wall-next-empty">🎉 Final set of the raffle!</div>';
+      } else {
+        upListEl.innerHTML = '<div class="wall-next-empty">✅ All raffle sets complete!</div>';
+      }
+    }
+
+    var pickBar = $('pUpNextBar');
+    if (pickBar) {
+      var pickAnchorId = pickRound ? pickRound.id : activeId;
+      var nextList = findUpcomingRounds(pickAnchorId, 1);
+      if (nextList.length) {
+        var nx = nextList[0];
+        var nxRem = Math.max(0, nx.total - drawnOf(nx));
+        pickBar.innerHTML = '⏭️ <b>Next Set:</b> ' + esc(nx.set) + (nx.prize ? ' · ' + esc(nx.prize) : '') + ' (' + esc(rlabel(nx)) + ', ' + nxRem + ' left)';
+      } else if (pickRound && drawnOf(pickRound) < pickRound.total) {
+        pickBar.innerHTML = '🎉 <b>Final Set:</b> No more sets after this one.';
+      } else {
+        pickBar.innerHTML = '✅ All raffle sets complete.';
+      }
+    }
+  }
+
   function renderLive(){
     var d = live || {};
-    if (d.rid && d.rid !== activeId && rounds.some(function(rd){ return rd && rd.id === d.rid; })) {
-      activeId = d.rid;
-      updateWheelsPool(true);
+    var liveRound = d.rid ? findRoundById(d.rid) : null;
+    var isSpinPhase = (d.phase === 'spinning' || d.phase === 'drawing');
+    var shouldAdoptLiveRid = !!(liveRound && liveRound.id !== activeId && (
+      isSpinPhase ||
+      ((d.phase === 'idle' || d.phase === 'voided') && drawnOf(liveRound) < liveRound.total && (Number(d.ts) || 0) >= lastMetaActiveMs)
+    ));
+    if (shouldAdoptLiveRid) {
+      activeId = liveRound.id;
+      updateWheelsPool(true, liveRound);
     }
-    var r = activeRound();
-    var eligCount = r ? poolFor(r).length : 0;
-    var rText = r ? (r.set + ' · ' + rlabel(r) + ' · ' + drawnOf(r) + ' of ' + r.total + ' drawn · ' + eligCount + ' on wheel' + (r.prize ? ' · Prize: ' + r.prize : '')) : 'All rounds complete';
-    if ($('pinfo')) $('pinfo').textContent = rText;
-    if ($('winfo')) $('winfo').textContent = rText;
+    renderStageRoundInfo();
+    renderUpNext();
 
     var wbox = $('wbox');
     var wstatus = $('wstatus');
     var ww = getWallWheel();
     var spinTs = Number(d.ts) || 0;
 
-    if ((d.phase === 'drawing' || d.phase === 'spinning') && spinTs && spinTs !== lastWallSpinTs) {
+    if (isSpinPhase && spinTs && spinTs !== lastWallSpinTs) {
       lastWallSpinTs = spinTs;
       lastWallSpinLocalAt = Date.now();
       pendingWallReveal = null;
       if (wallRevealTimer) { clearTimeout(wallRevealTimer); wallRevealTimer = null; }
       setStageFade(false);
       if (ww && !ww.isSpinning && !spinning) {
-        updateWheelsPool(true);
+        updateWheelsPool(true, liveRound || activeRound());
         var targetObj = d.target || { id: d.targetId, name: d.targetName, index: d.targetIndex, dept: d.targetDept, unit: d.targetUnit };
         ww.spinTo(targetObj, 3950, function() {
           if (pendingWallReveal) {
@@ -4199,10 +4489,50 @@ body.pres nav,body.pres .count>div{display:none}
 
   function rlabel(r){return r.all?'All agencies':r.ag.join(' + ')}
   function drawnOf(r){return winners.filter(function(w){return w&&w.rid===r.id&&!w.voided}).length}
+  function findRoundById(rid){
+    if(!rid)return null;
+    for(var i=0;i<rounds.length;i++){if(rounds[i]&&rounds[i].id===rid)return rounds[i];}
+    return null;
+  }
+  function findNextOpenRound(afterId){
+    if(!rounds.length)return null;
+    var idx=-1;
+    if(afterId){
+      for(var i=0;i<rounds.length;i++){if(rounds[i]&&rounds[i].id===afterId){idx=i;break;}}
+    }
+    if(idx>=0){
+      for(var j=idx+1;j<rounds.length;j++){if(rounds[j]&&drawnOf(rounds[j])<rounds[j].total)return rounds[j];}
+      for(var k=0;k<idx;k++){if(rounds[k]&&drawnOf(rounds[k])<rounds[k].total)return rounds[k];}
+      return null;
+    }
+    for(var m=0;m<rounds.length;m++){if(rounds[m]&&drawnOf(rounds[m])<rounds[m].total)return rounds[m];}
+    return null;
+  }
+  function findUpcomingRounds(currentRoundId, maxCount){
+    var out=[], limit=(typeof maxCount==='number'&&maxCount>=0)?maxCount:4;
+    if(!rounds.length||limit===0)return out;
+    var idx=-1;
+    if(currentRoundId){
+      for(var i=0;i<rounds.length;i++){if(rounds[i]&&rounds[i].id===currentRoundId){idx=i;break;}}
+    }
+    if(idx>=0){
+      for(var j=idx+1;j<rounds.length&&out.length<limit;j++){
+        if(rounds[j]&&drawnOf(rounds[j])<rounds[j].total)out.push(rounds[j]);
+      }
+      for(var k=0;k<idx&&out.length<limit;k++){
+        if(rounds[k]&&drawnOf(rounds[k])<rounds[k].total)out.push(rounds[k]);
+      }
+    }else{
+      for(var m=0;m<rounds.length&&out.length<limit;m++){
+        if(rounds[m]&&drawnOf(rounds[m])<rounds[m].total)out.push(rounds[m]);
+      }
+    }
+    return out;
+  }
   function activeRound(){
-    var r = rounds.filter(function(r){ return r.id === activeId; })[0];
+    var r = findRoundById(activeId);
     if (r && drawnOf(r) < r.total) return r;
-    var nx = rounds.filter(function(r){ return drawnOf(r) < r.total; })[0];
+    var nx = findNextOpenRound(activeId);
     if (nx) {
       activeId = nx.id;
       return nx;
@@ -4277,8 +4607,8 @@ body.pres nav,body.pres .count>div{display:none}
     win.voidBy=actor||'Admin';
     delete win.claimed;delete win.sig;delete win.hasSig;
     delete sigCache[norm(win.id)];
-    var rObj=rounds.filter(function(rd){return rd&&rd.id===win.rid})[0];
-    if(rObj)activeId=rObj.id;
+    var rObj=findRoundById(win.rid);
+    if(rObj){activeId=rObj.id;lastMetaActiveMs=serverNow();}
     var roundTxt=rObj?(rObj.set+' · '+rlabel(rObj)):(win.set||'Draw');
     var logRec={t:nowTs,by:win.voidBy,round:roundTxt,n:win.n||'',name:win.name,id:win.id,status:'VOID (Not Present)'};
     log.push(logRec);
@@ -4391,7 +4721,7 @@ body.pres nav,body.pres .count>div{display:none}
     if(!all&&!ag.length){rm('Choose at least one agency, or tick All agencies.','err');return}
     var r={id:'r'+Date.now(),set:set,ag:ag,all:all,total:n,prize:$('rprize').value.trim()}, a=activeRound();
     rounds.push(r);
-    if(!a||drawnOf(a)>=a.total){activeId=r.id;resetStage()}
+    if(!a||drawnOf(a)>=a.total){activeId=r.id;lastMetaActiveMs=serverNow();resetStage()}
     Array.prototype.forEach.call($('agChecks').querySelectorAll('input'),function(i){i.checked=false});
     $('allAg').checked=false;$('rcount').value='';$('rprize').value='';
     saveLocalOnly();
@@ -4404,13 +4734,14 @@ body.pres nav,body.pres .count>div{display:none}
     var s=e.target.getAttribute('data-sel'), d=e.target.getAttribute('data-del');
     if(s){
       activeId=s;
+      lastMetaActiveMs=serverNow();
       saveLocalOnly();
       syncMeta();
       resetStage();
       render();
     }else if(d){
       rounds=rounds.filter(function(r){return r.id!==d});
-      if(activeId===d)activeId=null;
+      if(activeId===d){activeId=null;lastMetaActiveMs=serverNow();}
       saveLocalOnly();
       syncMeta();
       resetStage();
@@ -4772,8 +5103,8 @@ body.pres nav,body.pres .count>div{display:none}
         // Auto advance activeId to next round if current round is complete
         var roundAdvanced = false;
         if (dn >= r.total) {
-          var nx = rounds.filter(function(rd){ return rd.id !== r.id && drawnOf(rd) < rd.total; })[0];
-          if (nx) { activeId = nx.id; roundAdvanced = true; }
+          var nx = findNextOpenRound(r.id);
+          if (nx) { activeId = nx.id; lastMetaActiveMs = serverNow(); roundAdvanced = true; }
         }
 
         saveLocalOnly();
