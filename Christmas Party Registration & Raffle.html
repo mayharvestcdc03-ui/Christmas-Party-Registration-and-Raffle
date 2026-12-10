@@ -957,8 +957,10 @@ body.pres nav,body.pres .count>div{display:none}
         <div><label for="rset">Set</label><input id="rset" autocomplete="off" value="Set 1"></div>
         <div><label for="rcount">Number of draws</label><input id="rcount" type="number" min="1" inputmode="numeric" placeholder="e.g. 10"></div>
       </div>
-      <label for="rprize">Prize (optional)</label>
-      <input id="rprize" autocomplete="off" placeholder="e.g. Smart TV">
+      <div class="row">
+        <div><label for="rprize">Prize (optional)</label><input id="rprize" autocomplete="off" placeholder="e.g. Smart TV"></div>
+        <div><label for="rdrawer">Name of Drawer / Picker (optional)</label><input id="rdrawer" autocomplete="off" placeholder="e.g. Ma'am Claire"></div>
+      </div>
       <label>Agencies in this round</label>
       <div id="agChecks"></div>
       <label class="chk"><input type="checkbox" id="allAg"> All agencies</label>
@@ -1055,7 +1057,7 @@ body.pres nav,body.pres .count>div{display:none}
   var pending=load(KEY_P), pendingRecords=loadObj(KEY_PM), ids=loadObj(KEY_I), rounds=load(KEY_R), log=load(KEY_L), evInfo=loadObj(KEY_V);
   var empDeleted=loadObj(KEY_EDEL), winDeleted=loadObj(KEY_WDEL);
   var pendingOutbox=loadObj(KEY_OUTBOX), metaBaseRounds=load(KEY_METABASE);
-  var live=null, drawBy=null, dbh=null, seen={}, synced={}, activeId=null, lastMetaActiveMs=0;
+  var live=null, drawBy=null, dbh=null, seen={}, synced={}, activeId=null, lastMetaActiveMs=0, lastAutoPickerKey='';
   var resetAt=Number(localStorage.getItem(KEY_RST))||0;
   var empResetAt=Number(localStorage.getItem(KEY_ERST))||0;
   var winResetAt=Number(localStorage.getItem(KEY_WRST))||0;
@@ -3982,10 +3984,26 @@ body.pres nav,body.pres .count>div{display:none}
     updateVoidControls();
   }
 
+  function syncPickerNameForRound(r) {
+    var inp = $('pickName');
+    if (!inp) return;
+    var key = r ? (r.id + '|' + (r.drawer || '')) : '';
+    if (key === lastAutoPickerKey) return;
+    if (typeof document !== 'undefined' && document.activeElement === inp) return;
+    lastAutoPickerKey = key;
+    if (r && r.drawer) {
+      inp.value = r.drawer;
+      if (inp.dataset) inp.dataset.autofilled = '1';
+    } else if (inp.dataset && inp.dataset.autofilled === '1') {
+      inp.value = '';
+      inp.dataset.autofilled = '0';
+    }
+  }
+
   function formatRoundSummary(r) {
     if (!r) return 'All rounds complete';
     var eligCount = poolFor(r).length;
-    return r.set + ' · ' + rlabel(r) + ' · ' + drawnOf(r) + ' of ' + r.total + ' drawn · ' + eligCount + ' on wheel' + (r.prize ? ' · Prize: ' + r.prize : '');
+    return r.set + ' · ' + rlabel(r) + ' · ' + drawnOf(r) + ' of ' + r.total + ' drawn · ' + eligCount + ' on wheel' + (r.prize ? ' · Prize: ' + r.prize : '') + (r.drawer ? ' · Drawer: ' + r.drawer : '');
   }
 
   function getStageDisplayRounds() {
@@ -4010,6 +4028,7 @@ body.pres nav,body.pres .count>div{display:none}
   function renderStageRoundInfo() {
     var ctx = getStageDisplayRounds();
     var d = ctx.d;
+    syncPickerNameForRound(ctx.pickRound);
     var wText = ctx.wallRound
       ? formatRoundSummary(ctx.wallRound)
       : ((ctx.isSpinPhase || ctx.isWonPhase) && d.info ? d.info : 'All rounds complete');
@@ -4037,7 +4056,8 @@ body.pres nav,body.pres .count>div{display:none}
           '<div class="wall-now-label">' + nowLbl + '</div>' +
           '<div class="wall-now-set">' + esc(wallRound.set) + '</div>' +
           '<div class="wall-now-prize">' + esc(nowPrize) + '</div>' +
-          '<div class="wall-now-meta">' + esc(nowMeta) + '</div>';
+          '<div class="wall-now-meta">' + esc(nowMeta) + '</div>' +
+          (wallRound.drawer ? '<div class="wall-now-meta" style="color:var(--pine);margin-top:2px">🎤 Drawn by: ' + esc(wallRound.drawer) + '</div>' : '');
       } else {
         nowCard.innerHTML =
           '<div class="wall-now-label">🎯 CURRENT SET</div>' +
@@ -4059,7 +4079,7 @@ body.pres nav,body.pres .count>div{display:none}
           return '<div class="wall-next-card' + (idx === 0 ? ' first' : '') + '">' +
             (idx === 0 ? '<div class="wall-next-tag">NEXT UP</div>' : '') +
             '<div class="wall-next-prize">' + esc(rd.set) + ' · ' + esc(rd.prize || 'Raffle Prize') + '</div>' +
-            '<div class="wall-next-sub">' + esc(rlabel(rd)) + ' · ' + rem + (rem === 1 ? ' draw' : ' draws') + '</div>' +
+            '<div class="wall-next-sub">' + esc(rlabel(rd)) + ' · ' + rem + (rem === 1 ? ' draw' : ' draws') + (rd.drawer ? ' · 🎤 ' + esc(rd.drawer) : '') + '</div>' +
           '</div>';
         }).join('');
       } else if (wallRound && drawnOf(wallRound) < wallRound.total) {
@@ -4076,7 +4096,7 @@ body.pres nav,body.pres .count>div{display:none}
       if (nextList.length) {
         var nx = nextList[0];
         var nxRem = Math.max(0, nx.total - drawnOf(nx));
-        pickBar.innerHTML = '⏭️ <b>Next Set:</b> ' + esc(nx.set) + (nx.prize ? ' · ' + esc(nx.prize) : '') + ' (' + esc(rlabel(nx)) + ', ' + nxRem + ' left)';
+        pickBar.innerHTML = '⏭️ <b>Next Set:</b> ' + esc(nx.set) + (nx.prize ? ' · ' + esc(nx.prize) : '') + ' (' + esc(rlabel(nx)) + ', ' + nxRem + ' left' + (nx.drawer ? ' · 🎤 ' + esc(nx.drawer) : '') + ')';
       } else if (pickRound && drawnOf(pickRound) < pickRound.total) {
         pickBar.innerHTML = '🎉 <b>Final Set:</b> No more sets after this one.';
       } else {
@@ -4396,10 +4416,21 @@ body.pres nav,body.pres .count>div{display:none}
     render();
     $('emsg').textContent='Event details saved.';$('emsg').className='msg ok';
   };
+  if($('pickName')){
+    $('pickName').addEventListener('input',function(){
+      if(this.dataset)this.dataset.autofilled='0';
+    });
+  }
   $('pgo').onclick=function(){
-    var n=$('pickName').value.trim(), m=$('pmsg');
-    if(!n){m.textContent='Enter your name first. It is recorded in the draw log.';m.className='msg err';return}
     var r = activeRound();
+    var typed = $('pickName') ? $('pickName').value.trim() : '';
+    var n = typed || (r && r.drawer ? String(r.drawer).trim() : '');
+    var m=$('pmsg');
+    if(!n){m.textContent='Enter your name first. It is recorded in the draw log.';m.className='msg err';return}
+    if(!typed && $('pickName')){
+      $('pickName').value = n;
+      if($('pickName').dataset) $('pickName').dataset.autofilled = '1';
+    }
     if(!r){m.textContent='No active rounds available.';m.className='msg err';return}
     if(drawnOf(r)>=r.total){m.textContent='All draws in this round are complete.';m.className='msg ok';return}
     m.textContent='';drawBy='Picker: '+n;$('go').click();
@@ -4708,30 +4739,32 @@ body.pres nav,body.pres .count>div{display:none}
     if(!activeRound()){var nx=rounds.filter(function(r){return drawnOf(r)<r.total})[0];activeId=nx?nx.id:null}
     if(!rounds.length){$('rounds').innerHTML='<div class="empty">No rounds yet. Add the first one above.</div>';return}
     $('rounds').innerHTML='<table><thead><tr><th>Set</th><th>Agencies</th><th>Draws</th><th></th></tr></thead><tbody>'+
-      rounds.map(function(r){var d=drawnOf(r);return '<tr><td>'+esc(r.set)+'</td><td style="white-space:normal;min-width:140px">'+esc(rlabel(r))+(r.prize?'<br>Prize: '+esc(r.prize):'')+'</td><td>'+d+' of '+r.total+'</td><td>'+
+      rounds.map(function(r){var d=drawnOf(r);return '<tr><td>'+esc(r.set)+'</td><td style="white-space:normal;min-width:140px">'+esc(rlabel(r))+(r.prize?'<br>Prize: '+esc(r.prize):'')+(r.drawer?'<br><small style="color:var(--pine);font-weight:700">🎤 Drawer: '+esc(r.drawer)+'</small>':'')+'</td><td>'+d+' of '+r.total+'</td><td>'+
         (r.id===activeId?'<span class="tag on">Active</span>':'<button class="btn alt small" data-sel="'+r.id+'">Select</button>')+
+        ' <button class="btn alt small" data-drawer="'+r.id+'">'+(r.drawer?'Edit Drawer':'Set Drawer')+'</button>'+
         (d===0?' <button class="btn alt small" data-del="'+r.id+'">Remove</button>':'')+'</td></tr>'}).join('')+'</tbody></table>';
   }
   $('allAg').onchange=renderAgChecks;
   $('addRound').onclick=function(){
     var n=parseInt($('rcount').value,10), all=$('allAg').checked, set=$('rset').value.trim()||'Set 1';
     var ag=Array.prototype.map.call($('agChecks').querySelectorAll('input:checked'),function(i){return i.value});
+    var drawer=$('rdrawer')?$('rdrawer').value.trim():'';
     function rm(t,c){var m=$('rmsg');m.textContent=t;m.className='msg '+(c||'')}
     if(!(n>=1)){rm('Enter how many draws this round has.','err');return}
     if(!all&&!ag.length){rm('Choose at least one agency, or tick All agencies.','err');return}
-    var r={id:'r'+Date.now(),set:set,ag:ag,all:all,total:n,prize:$('rprize').value.trim()}, a=activeRound();
+    var r={id:'r'+Date.now(),set:set,ag:ag,all:all,total:n,prize:$('rprize').value.trim(),drawer:drawer}, a=activeRound();
     rounds.push(r);
     if(!a||drawnOf(a)>=a.total){activeId=r.id;lastMetaActiveMs=serverNow();resetStage()}
     Array.prototype.forEach.call($('agChecks').querySelectorAll('input'),function(i){i.checked=false});
-    $('allAg').checked=false;$('rcount').value='';$('rprize').value='';
+    $('allAg').checked=false;$('rcount').value='';$('rprize').value='';if($('rdrawer'))$('rdrawer').value='';
     saveLocalOnly();
     syncMeta();
     if(API_BASE!==null)pushServerData(false);
     render();
-    rm('Round added: '+set+' · '+rlabel(r)+' · '+n+(n===1?' draw.':' draws.'),'ok');
+    rm('Round added: '+set+' · '+rlabel(r)+' · '+n+(n===1?' draw':' draws')+(drawer?' · Drawer: '+drawer:'')+'.','ok');
   };
   $('rounds').onclick=function(e){
-    var s=e.target.getAttribute('data-sel'), d=e.target.getAttribute('data-del');
+    var s=e.target.getAttribute('data-sel'), d=e.target.getAttribute('data-del'), dr=e.target.getAttribute('data-drawer');
     if(s){
       activeId=s;
       lastMetaActiveMs=serverNow();
@@ -4739,6 +4772,18 @@ body.pres nav,body.pres .count>div{display:none}
       syncMeta();
       resetStage();
       render();
+    }else if(dr){
+      var rd=findRoundById(dr);
+      if(!rd)return;
+      var val=prompt('Name of person who will draw for '+rd.set+(rd.prize?' ('+rd.prize+')':'')+':', rd.drawer||'');
+      if(val===null)return;
+      rd.drawer=val.trim();
+      lastAutoPickerKey='';
+      saveLocalOnly();
+      syncMeta();
+      if(API_BASE!==null)pushServerData(false);
+      render();
+      if(current==='pick'||current==='wall'){renderStageRoundInfo();renderUpNext();}
     }else if(d){
       rounds=rounds.filter(function(r){return r.id!==d});
       if(activeId===d){activeId=null;lastMetaActiveMs=serverNow();}
@@ -5013,8 +5058,8 @@ body.pres nav,body.pres .count>div{display:none}
   }
 
   $('go').onclick=function(){
-    var by=drawBy||'Admin';drawBy=null;
     var r=activeRound();
+    var by=drawBy||(r&&r.drawer?('Picker: '+r.drawer):'Admin');drawBy=null;
     if(!r||spinning||drawnOf(r)>=r.total)return;
     var p=poolFor(r);
     if(!p.length){
