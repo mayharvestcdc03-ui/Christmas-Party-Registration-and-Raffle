@@ -313,6 +313,7 @@ body.wall-active #wall,
   transform: scale(1.03);
 }
 .wall-main-row {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -330,23 +331,26 @@ body.wall-active #wall,
   align-items: center;
   text-align: center;
   width: 100%;
-  padding: 4px 10px 6px;
+  padding: 2px 10px 4px;
 }
 .wall-next-panel {
-  width: 225px;
-  flex: 0 0 225px;
-  align-self: flex-start;
+  position: absolute;
+  right: 4px;
+  bottom: 6px;
+  width: auto;
+  min-width: 175px;
+  max-width: 225px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  background: rgba(255, 253, 248, 0.92);
-  border: 1.5px solid var(--line);
-  border-radius: 12px;
-  padding: 9px 10px;
+  gap: 3px;
+  background: rgba(255, 253, 248, 0.94);
+  border: 1.5px solid var(--gold);
+  border-radius: 10px;
+  padding: 6px 8px;
   text-align: left;
   overflow: hidden;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.05);
-  z-index: 10;
+  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.08);
+  z-index: 12;
 }
 .wall-now-card {
   background: var(--win);
@@ -387,19 +391,19 @@ body.wall-active #wall,
   align-items: center;
   justify-content: space-between;
   gap: 6px;
-  padding-top: 2px;
+  padding-top: 0;
 }
 .wall-next-title {
-  font-size: 0.72rem;
+  font-size: 0.65rem;
   font-weight: 800;
   letter-spacing: 0.04em;
   text-transform: uppercase;
   color: var(--pine);
 }
 .wall-next-badge {
-  font-size: 0.68rem;
+  font-size: 0.62rem;
   font-weight: 700;
-  padding: 1px 7px;
+  padding: 1px 6px;
   border-radius: 99px;
   background: var(--bg);
   border: 1px solid var(--line);
@@ -408,46 +412,40 @@ body.wall-active #wall,
 .wall-next-list {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
 }
 .wall-next-card {
   background: var(--surface);
   border: 1px solid var(--line);
-  border-left: 4px solid var(--line);
-  border-radius: 8px;
-  padding: 7px 9px;
+  border-left: 3px solid var(--line);
+  border-radius: 6px;
+  padding: 4px 7px;
 }
 .wall-next-card.first {
   border-color: var(--gold);
-  border-left: 4px solid var(--gold);
+  border-left: 3px solid var(--gold);
   background: var(--surface);
-  box-shadow: 0 2px 10px rgba(201, 151, 43, 0.14);
+  box-shadow: none;
 }
 .wall-next-tag {
-  display: inline-block;
-  font-size: 0.63rem;
-  font-weight: 800;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-  color: var(--gold);
-  margin-bottom: 1px;
+  display: none;
 }
 .wall-next-prize {
   font-weight: 700;
-  font-size: 0.84rem;
+  font-size: 0.76rem;
   color: var(--ink);
   line-height: 1.2;
 }
 .wall-next-sub {
-  font-size: 0.71rem;
+  font-size: 0.66rem;
   color: var(--muted);
-  margin-top: 2px;
+  margin-top: 1px;
 }
 .wall-next-empty {
-  font-size: 0.82rem;
+  font-size: 0.72rem;
   color: var(--muted);
   font-style: italic;
-  padding: 8px 4px;
+  padding: 3px 2px;
 }
 .pick-upnext {
   display: inline-flex;
@@ -479,13 +477,15 @@ body.wall-active #wall,
     flex-direction: column;
   }
   .wall-next-panel {
+    position: static;
     width: 100%;
-    flex: none;
+    max-width: 100%;
+    margin-top: 4px;
   }
 }
 #wallWheelWrap {
   width: 100%;
-  max-width: min(54vh, 620px, 86vw);
+  max-width: min(62vh, 760px, 86vw);
   aspect-ratio: 1 / 1;
   margin: 0 auto;
   position: relative;
@@ -638,7 +638,7 @@ body.wall-active #wall,
   margin-bottom: 2px !important;
 }
 #wbox:fullscreen #wallWheelWrap, #wbox:-webkit-full-screen #wallWheelWrap {
-  max-width: min(58vh, 700px, 86vw) !important;
+  max-width: min(66vh, 840px, 86vw) !important;
 }
 #wbox:fullscreen #wallPointer, #wbox:-webkit-full-screen #wallPointer {
   right: -18px !important;
@@ -648,12 +648,12 @@ body.wall-active #wall,
 }
 #wbox:fullscreen .wbig, #wbox:-webkit-full-screen .wbig{
   font-size: clamp(2rem, 3.8vw, 3.4rem) !important;
-  margin: 6px 0 2px !important;
+  margin: 4px 0 1px !important;
   line-height: 1.1 !important;
 }
 #wbox:fullscreen .meta, #wbox:-webkit-full-screen .meta{
   font-size: clamp(1rem, 1.8vw, 1.35rem) !important;
-  margin: 0 0 6px !important;
+  margin: 0 0 3px !important;
 }
 #wbox:fullscreen .wall-winners-wrap, #wbox:-webkit-full-screen .wall-winners-wrap {
   width: 100% !important;
@@ -665,9 +665,12 @@ body.wall-active #wall,
   margin-top: auto !important;
 }
 #wbox:fullscreen .wall-next-panel, #wbox:-webkit-full-screen .wall-next-panel {
-  width: 250px !important;
-  flex: 0 0 250px !important;
-  background: rgba(255, 255, 255, 0.9) !important;
+  width: auto !important;
+  flex: none !important;
+  max-width: 245px !important;
+  right: 6px !important;
+  bottom: 6px !important;
+  background: rgba(255, 255, 255, 0.94) !important;
   backdrop-filter: blur(10px) !important;
 }
 #wbox:fullscreen .wall-winner-card, #wbox:-webkit-full-screen .wall-winner-card {
@@ -792,11 +795,10 @@ body.pres nav,body.pres .count>div{display:none}
             <div class="wheel-pointer" id="wallPointer"></div>
             <canvas id="wallWheelCanvas" class="wheel-canvas" width="400" height="400"></canvas>
           </div>
-          <div class="name wbig" id="wname" style="margin:8px 0">Christmas Party Raffle</div>
+          <div class="name wbig" id="wname" style="margin:4px 0 2px">Christmas Party Raffle</div>
           <div class="meta" id="wmeta">Waiting for the Grand Raffle Draw... Good luck to all employees!</div>
         </div>
-        <aside class="wall-next-panel" id="wNextPanel" aria-label="Current and upcoming raffle sets">
-          <div class="wall-now-card" id="wNowCard"></div>
+        <aside class="wall-next-panel" id="wNextPanel" aria-label="Next raffle set">
           <div class="wall-next-hdr">
             <span class="wall-next-title">⏭️ Next Set</span>
             <span class="wall-next-badge" id="wUpNextCount">0 left</span>
