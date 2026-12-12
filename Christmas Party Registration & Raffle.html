@@ -54,6 +54,9 @@ input,select,textarea{width:100%;padding:12px;border:1.5px solid var(--line);bor
 .btn.alt{background:transparent;color:var(--ink);border:1.5px solid var(--line)}
 .btn.small{padding:6px 12px;font-size:.85rem}
 .btn:disabled{opacity:.45;cursor:not-allowed}
+.ord-col{display:inline-flex;align-items:center;gap:4px}
+.ord-num{display:inline-block;min-width:22px;font-weight:700;color:var(--muted);font-size:.82rem}
+.btn.ord{padding:4px 7px;font-size:.8rem;line-height:1.1;border-radius:7px;min-width:28px}
 .msg{min-height:1.4em;margin:10px 0 0;font-weight:500}
 .msg.err{color:var(--berry)} .msg.ok{color:var(--pine)}
 .danger-panel{border:1.5px solid var(--berry)}
@@ -2098,34 +2101,61 @@ body.pres nav,body.pres .count>div{display:none}
     lArr.forEach(function(item) { if (item && item.id) localMap[item.id] = item; });
     rArr.forEach(function(item) { if (item && item.id) remoteMap[item.id] = item; });
 
+    var baseIdsInLocal = bArr.filter(function(x) { return x && x.id && localMap[x.id]; }).map(function(x) { return x.id; });
+    var localIdsInBase = lArr.filter(function(x) { return x && x.id && baseMap[x.id]; }).map(function(x) { return x.id; });
+    var localOrderChanged = hasBase && JSON.stringify(localIdsInBase) !== JSON.stringify(baseIdsInLocal);
+
+    function resolveCommon(id) {
+      var lItem = localMap[id];
+      var rItem = remoteMap[id];
+      var bItem = baseMap[id];
+      if (hasBase && bItem) {
+        var lChg = JSON.stringify(lItem) !== JSON.stringify(bItem);
+        var rChg = JSON.stringify(rItem) !== JSON.stringify(bItem);
+        if (lChg && !rChg) return JSON.parse(JSON.stringify(lItem));
+        if (rChg && !lChg) return JSON.parse(JSON.stringify(rItem));
+        if (lChg && rChg) return JSON.parse(JSON.stringify(lItem));
+        return JSON.parse(JSON.stringify(rItem));
+      }
+      return JSON.parse(JSON.stringify(lItem));
+    }
+
     var merged = [], seenIds = {};
-    rArr.forEach(function(rItem) {
-      if (!rItem || !rItem.id || seenIds[rItem.id]) return;
-      seenIds[rItem.id] = 1;
-      var lItem = localMap[rItem.id];
-      var bItem = baseMap[rItem.id];
-      if (lItem) {
-        if (hasBase && bItem) {
-          var lChg = JSON.stringify(lItem) !== JSON.stringify(bItem);
-          var rChg = JSON.stringify(rItem) !== JSON.stringify(bItem);
-          if (lChg && !rChg) merged.push(JSON.parse(JSON.stringify(lItem)));
-          else if (rChg && !lChg) merged.push(JSON.parse(JSON.stringify(rItem)));
-          else if (lChg && rChg) merged.push(JSON.parse(JSON.stringify(lItem)));
-          else merged.push(JSON.parse(JSON.stringify(rItem)));
-        } else {
+    if (localOrderChanged || !hasBase) {
+      lArr.forEach(function(lItem) {
+        if (!lItem || !lItem.id || seenIds[lItem.id]) return;
+        seenIds[lItem.id] = 1;
+        if (remoteMap[lItem.id]) {
+          merged.push(resolveCommon(lItem.id));
+        } else if (!hasBase || !baseMap[lItem.id]) {
           merged.push(JSON.parse(JSON.stringify(lItem)));
         }
-      } else if (!hasBase || !bItem) {
-        merged.push(JSON.parse(JSON.stringify(rItem)));
-      }
-    });
-    lArr.forEach(function(lItem) {
-      if (!lItem || !lItem.id || seenIds[lItem.id] || remoteMap[lItem.id]) return;
-      seenIds[lItem.id] = 1;
-      if (!hasBase || !baseMap[lItem.id]) {
-        merged.push(JSON.parse(JSON.stringify(lItem)));
-      }
-    });
+      });
+      rArr.forEach(function(rItem) {
+        if (!rItem || !rItem.id || seenIds[rItem.id]) return;
+        seenIds[rItem.id] = 1;
+        if (!hasBase || !baseMap[rItem.id]) {
+          merged.push(JSON.parse(JSON.stringify(rItem)));
+        }
+      });
+    } else {
+      rArr.forEach(function(rItem) {
+        if (!rItem || !rItem.id || seenIds[rItem.id]) return;
+        seenIds[rItem.id] = 1;
+        if (localMap[rItem.id]) {
+          merged.push(resolveCommon(rItem.id));
+        } else if (!hasBase || !baseMap[rItem.id]) {
+          merged.push(JSON.parse(JSON.stringify(rItem)));
+        }
+      });
+      lArr.forEach(function(lItem) {
+        if (!lItem || !lItem.id || seenIds[lItem.id] || remoteMap[lItem.id]) return;
+        seenIds[lItem.id] = 1;
+        if (!hasBase || !baseMap[lItem.id]) {
+          merged.push(JSON.parse(JSON.stringify(lItem)));
+        }
+      });
+    }
     return merged;
   }
 
@@ -2147,47 +2177,61 @@ body.pres nav,body.pres .count>div{display:none}
     }).catch(function() { return null; });
   }
 
+  var metaSyncChain = Promise.resolve();
+  var metaSyncInFlight = 0;
+
   function syncMeta() {
-    var shouldMergeRemote = !(pendingReset && pendingReset.epoch);
-    var prep = shouldMergeRemote
-      ? fetchRemoteMetaRow().then(function(row) {
-          if (row && row.data && typeof row.data === 'object') {
-            var rmd = row.data;
-            if ((Number(rmd.resetAt) || 0) <= resetAt && Array.isArray(rmd.rounds)) {
-              var merged = mergeRounds3Way(metaBaseRounds, rounds, rmd.rounds);
-              if (JSON.stringify(merged) !== JSON.stringify(rounds)) {
-                rounds = merged;
-                saveLocalOnly();
-                if (current === 'draw' || current === 'pick' || current === 'wall') render();
+    metaSyncChain = metaSyncChain.catch(function(){}).then(function() {
+      metaSyncInFlight++;
+      var shouldMergeRemote = !(pendingReset && pendingReset.epoch);
+      var prep = shouldMergeRemote
+        ? fetchRemoteMetaRow().then(function(row) {
+            if (row && row.data && typeof row.data === 'object') {
+              var rmd = row.data;
+              if ((Number(rmd.resetAt) || 0) <= resetAt && Array.isArray(rmd.rounds)) {
+                var merged = mergeRounds3Way(metaBaseRounds, rounds, rmd.rounds);
+                if (JSON.stringify(merged) !== JSON.stringify(rounds)) {
+                  rounds = merged;
+                  saveLocalOnly();
+                  if (current === 'draw' || current === 'pick' || current === 'wall') render();
+                }
               }
             }
-          }
-        }).catch(function(){})
-      : Promise.resolve();
+          }).catch(function(){})
+        : Promise.resolve();
 
-    return prep.then(function() {
-      var snapRounds = JSON.parse(JSON.stringify(rounds || []));
-      return supaUpsertRows([{
-        room: 'raffle:meta',
-        data: {
-          evInfo: evInfo,
-          rounds: snapRounds,
-          activeId: activeId,
-          ids: ids,
-          resetAt: resetAt,
-          empResetAt: empResetAt,
-          winResetAt: winResetAt,
-          allowedResetAt: allowedResetAt,
-          updated: serverNow()
-        }
-      }]).then(function(ok) {
-        if (ok) {
-          metaBaseRounds = snapRounds;
-          saveMetaBaseRounds(metaBaseRounds);
-        }
-        return ok;
+      return prep.then(function() {
+        var snapRounds = JSON.parse(JSON.stringify(rounds || []));
+        return supaUpsertRows([{
+          room: 'raffle:meta',
+          data: {
+            evInfo: evInfo,
+            rounds: snapRounds,
+            activeId: activeId,
+            ids: ids,
+            resetAt: resetAt,
+            empResetAt: empResetAt,
+            winResetAt: winResetAt,
+            allowedResetAt: allowedResetAt,
+            updated: serverNow()
+          }
+        }]).then(function(ok) {
+          if (ok) {
+            metaBaseRounds = snapRounds;
+            saveMetaBaseRounds(metaBaseRounds);
+          }
+          metaSyncInFlight = Math.max(0, metaSyncInFlight - 1);
+          return ok;
+        }, function(err) {
+          metaSyncInFlight = Math.max(0, metaSyncInFlight - 1);
+          throw err;
+        });
+      }, function(err) {
+        metaSyncInFlight = Math.max(0, metaSyncInFlight - 1);
+        throw err;
       });
     });
+    return metaSyncChain;
   }
   function syncLive() {
     return supaUpsertRows([{
@@ -2364,7 +2408,7 @@ body.pres nav,body.pres .count>div{display:none}
         changed = true;
       }
 
-      if (Array.isArray(data.rounds)) {
+      if (metaSyncInFlight === 0 && Array.isArray(data.rounds)) {
         metaBaseRounds = JSON.parse(JSON.stringify(data.rounds));
         saveMetaBaseRounds(metaBaseRounds);
         if (JSON.stringify(data.rounds) !== JSON.stringify(rounds)) {
@@ -4737,8 +4781,12 @@ body.pres nav,body.pres .count>div{display:none}
     renderAgChecks();
     if(!activeRound()){var nx=rounds.filter(function(r){return drawnOf(r)<r.total})[0];activeId=nx?nx.id:null}
     if(!rounds.length){$('rounds').innerHTML='<div class="empty">No rounds yet. Add the first one above.</div>';return}
-    $('rounds').innerHTML='<table><thead><tr><th>Set</th><th>Agencies</th><th>Draws</th><th></th></tr></thead><tbody>'+
-      rounds.map(function(r){var d=drawnOf(r);return '<tr><td>'+esc(r.set)+'</td><td style="white-space:normal;min-width:140px">'+esc(rlabel(r))+(r.prize?'<br>Prize: '+esc(r.prize):'')+(r.drawer?'<br><small style="color:var(--pine);font-weight:700">🎤 Drawer: '+esc(r.drawer)+'</small>':'')+'</td><td>'+d+' of '+r.total+'</td><td>'+
+    $('rounds').innerHTML='<table><thead><tr><th>#</th><th>Set</th><th>Agencies</th><th>Draws</th><th></th></tr></thead><tbody>'+
+      rounds.map(function(r,idx){var d=drawnOf(r);return '<tr><td><span class="ord-col"><span class="ord-num">'+(idx+1)+'</span>'+
+        '<button class="btn alt ord" type="button" data-move="top" data-rid="'+r.id+'" title="Move to top"'+(idx===0?' disabled':'')+'>⤒</button>'+
+        '<button class="btn alt ord" type="button" data-move="up" data-rid="'+r.id+'" title="Move up"'+(idx===0?' disabled':'')+'>↑</button>'+
+        '<button class="btn alt ord" type="button" data-move="down" data-rid="'+r.id+'" title="Move down"'+(idx===rounds.length-1?' disabled':'')+'>↓</button>'+
+        '</span></td><td>'+esc(r.set)+'</td><td style="white-space:normal;min-width:140px">'+esc(rlabel(r))+(r.prize?'<br>Prize: '+esc(r.prize):'')+(r.drawer?'<br><small style="color:var(--pine);font-weight:700">🎤 Drawer: '+esc(r.drawer)+'</small>':'')+'</td><td>'+d+' of '+r.total+'</td><td>'+
         (r.id===activeId?'<span class="tag on">Active</span>':'<button class="btn alt small" data-sel="'+r.id+'">Select</button>')+
         ' <button class="btn alt small" data-drawer="'+r.id+'">'+(r.drawer?'Edit Drawer':'Set Drawer')+'</button>'+
         (d===0?' <button class="btn alt small" data-del="'+r.id+'">Remove</button>':'')+'</td></tr>'}).join('')+'</tbody></table>';
@@ -4763,7 +4811,27 @@ body.pres nav,body.pres .count>div{display:none}
     rm('Round added: '+set+' · '+rlabel(r)+' · '+n+(n===1?' draw':' draws')+(drawer?' · Drawer: '+drawer:'')+'.','ok');
   };
   $('rounds').onclick=function(e){
-    var s=e.target.getAttribute('data-sel'), d=e.target.getAttribute('data-del'), dr=e.target.getAttribute('data-drawer');
+    var btn=e.target&&e.target.closest?e.target.closest('button'):e.target;
+    if(!btn)return;
+    var mv=btn.getAttribute('data-move'), rid=btn.getAttribute('data-rid');
+    if(mv&&rid){
+      var idx=-1;
+      for(var i=0;i<rounds.length;i++){if(rounds[i]&&rounds[i].id===rid){idx=i;break;}}
+      if(idx<0)return;
+      var targetIdx=(mv==='top')?0:(mv==='up'?Math.max(0,idx-1):Math.min(rounds.length-1,idx+1));
+      if(targetIdx===idx)return;
+      var moved=rounds.splice(idx,1)[0];
+      rounds.splice(targetIdx,0,moved);
+      saveLocalOnly();
+      syncMeta();
+      if(API_BASE!==null)pushServerData(false);
+      render();
+      if(typeof renderStageRoundInfo==='function')renderStageRoundInfo();
+      if(typeof renderUpNext==='function')renderUpNext();
+      if($('rmsg')){$('rmsg').textContent='Moved '+moved.set+(moved.prize?' ('+moved.prize+')':'')+' to #'+(targetIdx+1)+'.';$('rmsg').className='msg ok';}
+      return;
+    }
+    var s=btn.getAttribute('data-sel'), d=btn.getAttribute('data-del'), dr=btn.getAttribute('data-drawer');
     if(s){
       activeId=s;
       lastMetaActiveMs=serverNow();
